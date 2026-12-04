@@ -1,0 +1,12 @@
+# Databricks Asset Bundles
+.databricks/
+
+# Editor
+.vscode/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.pytest_cache/
