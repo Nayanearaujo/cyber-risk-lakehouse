@@ -8,15 +8,24 @@
 
 # COMMAND ----------
 
+import re
+
 import requests
 
 API_URL = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 SECRET_SCOPE = "cyber-risk"
 SECRET_KEY = "nvd_api_key"
+UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
-api_key = dbutils.secrets.get(scope=SECRET_SCOPE, key=SECRET_KEY)
-assert api_key and len(api_key) >= 16, "Secret nvd_api_key vazio ou inválido"
-print("Secret carregado com sucesso via dbutils.secrets.get (valor mascarado pelo Databricks).")
+raw_secret = dbutils.secrets.get(scope=SECRET_SCOPE, key=SECRET_KEY)
+match = UUID_RE.search(raw_secret)
+if not match:
+    raise ValueError(
+        f"Secret '{SECRET_KEY}' sem UUID válido (tamanho={len(raw_secret)}). "
+        "Esperado um UUID de 36 caracteres gerado após ativar o link da NIST."
+    )
+api_key = match.group(0)
+print("Secret carregado com sucesso via dbutils.secrets.get (UUID válido, valor mascarado).")
 
 # COMMAND ----------
 
@@ -25,7 +34,7 @@ headers = {
     "User-Agent": "cyber-risk-lakehouse/1.0",
 }
 
-for severidade in ("CRITICAL", "HIGH"):
+for severidade in ("CRITICAL", "HIGH", "MEDIUM"):
     params = {
         "pubStartDate": "2026-01-01T00:00:00.000",
         "pubEndDate": "2026-01-31T23:59:59.999",
@@ -33,6 +42,8 @@ for severidade in ("CRITICAL", "HIGH"):
         "resultsPerPage": 1,
     }
     response = requests.get(API_URL, params=params, headers=headers, timeout=60)
-    response.raise_for_status()
+    if response.status_code != 200:
+        nvd_msg = response.headers.get("message", response.text[:200])
+        raise RuntimeError(f"NVD retornou HTTP {response.status_code}: {nvd_msg}")
     payload = response.json()
     print(f"2026-01 | {severidade:<8} | HTTP {response.status_code} | totalResults={payload['totalResults']}")
