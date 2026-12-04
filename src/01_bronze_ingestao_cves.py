@@ -1,0 +1,292 @@
+# Databricks notebook source
+# MAGIC %md
+# MAGIC # 01 · Ingestão da camada Bronze (API NVD / NIST)
+# MAGIC
+# MAGIC Este notebook atende todas as severidades do projeto (`CRITICAL`, `HIGH` e `MEDIUM`) a partir de um único código parametrizado.
+# MAGIC
+# MAGIC Como os parâmetros funcionam:
+# MAGIC - `severidade`: define a pasta da Landing, o checkpoint e a tabela Bronze de destino (ninguém escolhe caminhos à mão).
+# MAGIC - `ano`: escolhe o ano de publicação das CVEs (por padrão `2026`, ano corrente).
+# MAGIC - `extrair`: quando `sim`, consulta a API da NVD mês a mês em UTC e grava os JSONs na Landing; quando `nao`, pula a API e carrega apenas os arquivos já salvos.
+# MAGIC
+# MAGIC Aviso exigido pelos Termos de Uso da NIST:
+# MAGIC *This product uses the NVD API but is not endorsed or certified by the NVD.*
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## 1 · Configuração das severidades e segurança da chave
+# MAGIC
+# MAGIC O dicionário `SEVERIDADES` garante que cada fatia tenha sua própria pasta na Landing, seu próprio checkpoint e sua própria tabela Delta na Bronze. Isso impede que uma severidade contamine o schema ou o progresso de leitura da outra.
+# MAGIC
+# MAGIC A chave da API nunca aparece no código: quando `extrair = sim`, ela é lida direto do Databricks Secret Scope (`cyber-risk` / `nvd_api_key`).
+
+# COMMAND ----------
+
+import json
+import re
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import requests
+
+API_URL = "https://services.nvd.nist.gov/rest/json/cves/2.0"
+SECRET_SCOPE = "cyber-risk"
+SECRET_KEY = "nvd_api_key"
+UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+LANDING_ROOT = Path("/Volumes/cyber_risk/bronze/landing")
+CHECKPOINT_ROOT = "/Volumes/cyber_risk/bronze/checkpoints"
+PAGE_SIZE = 2000
+REQUEST_DELAY_SECONDS = 1.5
+
+SEVERIDADES = {
+    "CRITICAL": ("critical", "cves_critical_raw"),
+    "HIGH": ("high", "cves_high_raw"),
+    "MEDIUM": ("medium", "cves_medium_raw"),
+}
+
+
+def get_nvd_api_key():
+    raw_secret = dbutils.secrets.get(scope=SECRET_SCOPE, key=SECRET_KEY)
+    match = UUID_RE.search(raw_secret)
+    if not match:
+        raise ValueError(
+            f"Secret '{SECRET_KEY}' no scope '{SECRET_SCOPE}' não contém um UUID válido de 36 caracteres."
+        )
+    return match.group(0)
+
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## 2 · Janelas mensais em UTC e paginação segura
+# MAGIC
+# MAGIC A API NVD v2 aceita intervalos de no máximo 120 dias por consulta e devolve até 2.000 CVEs por página.
+# MAGIC Por isso, fatiar mês a mês em UTC (do primeiro instante ao último milissegundo) mantém todas as consultas dentro do limite e evita sobreposição na virada de mês.
+# MAGIC
+# MAGIC No ano atual (`2026`), o código consulta apenas até o mês corrente e limita o último dia ao horário UTC atual, para nunca pedir datas futuras.
+# MAGIC
+# MAGIC Entre chamadas, há uma pausa educada de 0,8 segundo (e tentativa automática em caso de HTTP 429 ou 503) para respeitar o limite da NIST (50 requisições a cada 30 segundos com chave).
+
+# COMMAND ----------
+
+def month_window_utc(year, month, now_utc):
+    start = datetime(year, month, 1, tzinfo=timezone.utc)
+    next_month = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
+    end_of_month = next_month - timedelta(milliseconds=1)
+    end = min(end_of_month, now_utc) if (year == now_utc.year and month == now_utc.month) else end_of_month
+    return (
+        start.strftime("%Y-%m-%dT%H:%M:%S.000"),
+        end.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3],
+    )
+
+
+def request_with_retry(session, params, headers, max_retries=4):
+    for attempt in range(1, max_retries + 1):
+        response = session.get(API_URL, params=params, headers=headers, timeout=60)
+        if response.status_code == 200:
+            return response.json()
+        if response.status_code in (429, 500, 502, 503, 504) and attempt < max_retries:
+            wait = attempt * 6
+            print(f"HTTP {response.status_code} na tentativa {attempt}; aguardando {wait}s...")
+            time.sleep(wait)
+            continue
+        msg = response.headers.get("message", response.text[:200])
+        raise RuntimeError(f"Erro HTTP {response.status_code} na NVD: {msg}")
+    raise RuntimeError("Limite de tentativas excedido ao consultar a API NVD.")
+
+
+def fetch_month(session, headers, severidade, year, month, now_utc):
+    start_str, end_str = month_window_utc(year, month, now_utc)
+    all_items = []
+    start_index = 0
+    total_results = None
+
+    while True:
+        params = {
+            "pubStartDate": start_str,
+            "pubEndDate": end_str,
+            "cvssV3Severity": severidade,
+            "resultsPerPage": PAGE_SIZE,
+            "startIndex": start_index,
+        }
+        payload = request_with_retry(session, params, headers)
+        if total_results is None:
+            total_results = int(payload["totalResults"])
+
+        page_items = payload.get("vulnerabilities", [])
+        all_items.extend(page_items)
+        start_index += len(page_items)
+
+        if start_index >= total_results or not page_items:
+            break
+        time.sleep(REQUEST_DELAY_SECONDS)
+
+    if len(all_items) != total_results:
+        raise ValueError(
+            f"Divergência na reconciliação de {year}-{month:02d} ({severidade}): "
+            f"recebidos {len(all_items)} vs totalResults={total_results}"
+        )
+
+    document = {
+        "source": "NVD API 2.0",
+        "severidade": severidade,
+        "ano": year,
+        "mes": month,
+        "janelaInicioUtc": start_str,
+        "janelaFimUtc": end_str,
+        "totalResults": total_results,
+        "extractedAtUtc": now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "vulnerabilities": all_items,
+    }
+    return document, total_results
+
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## 3 · Extração para a Landing com conferência contra a API
+# MAGIC
+# MAGIC Cada mês gera um arquivo JSON na pasta `landing/<severidade>/ano=<ano>/mes=<MM>.json`.
+# MAGIC O conteúdo de cada CVE dentro de `vulnerabilities` é preservado exatamente como veio da NVD.
+# MAGIC Ao final, o notebook mostra o resumo mensal e o total anual conferido contra `totalResults`. Se qualquer mês falhar, o notebook interrompe com erro para não carregar dados parciais sem aviso.
+
+# COMMAND ----------
+
+def extract_year_to_landing(severidade, year):
+    folder, _ = SEVERIDADES[severidade]
+    api_key = get_nvd_api_key()
+    headers = {
+        "apiKey": api_key,
+        "User-Agent": "cyber-risk-lakehouse/1.0",
+    }
+    now_utc = datetime.now(timezone.utc)
+    if year > now_utc.year:
+        raise ValueError(f"Ano {year} está no futuro em relação à data UTC atual ({now_utc.year}).")
+
+    last_month = now_utc.month if year == now_utc.year else 12
+    failures = []
+    total_ano = 0
+
+    with requests.Session() as session:
+        for month in range(1, last_month + 1):
+            period = f"{year}-{month:02d}"
+            path = LANDING_ROOT / folder / f"ano={year}" / f"mes={month:02d}.json"
+            try:
+                document, expected = fetch_month(session, headers, severidade, year, month, now_utc)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+                total_ano += expected
+                print(f"{period} | {severidade:<8} | {expected:>5} CVEs conferidas (totalResults={expected})")
+                time.sleep(REQUEST_DELAY_SECONDS)
+            except Exception as error:
+                failures.append(f"{period}: {error}")
+
+    if failures:
+        raise RuntimeError("Extração incompleta na Landing:\n" + "\n".join(failures))
+
+    print(f"Total conferido na Landing ({severidade} / {year}): {total_ano} CVEs em {last_month} arquivos.")
+    return total_ano
+
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## 4 · Carga incremental na Bronze via Auto Loader
+# MAGIC
+# MAGIC O Auto Loader lê somente arquivos novos na pasta da severidade escolhida e grava uma linha por arquivo mensal na tabela Delta da Bronze, preservando o array `vulnerabilities` intacto para a Silver.
+# MAGIC
+# MAGIC A opção `cloudFiles.schemaEvolutionMode = rescue` protege a carga contra campos novos que a NIST possa incluir no futuro, guardando qualquer atributo inesperado em `_rescued_data` sem derrubar o pipeline.
+# MAGIC
+# MAGIC Ao rodar novamente com os mesmos arquivos e o mesmo checkpoint, o esperado é **0 linhas novas** (idempotência).
+
+# COMMAND ----------
+
+def load_bronze(severidade):
+    folder, table = SEVERIDADES[severidade]
+    landing_path = f"/Volumes/cyber_risk/bronze/landing/{folder}"
+    checkpoint_path = f"{CHECKPOINT_ROOT}/{table}"
+    target_table = f"cyber_risk.bronze.{table}"
+    before = spark.table(target_table).count() if spark.catalog.tableExists(target_table) else 0
+
+    documents = (
+        spark.readStream.format("cloudFiles")
+        .option("cloudFiles.format", "json")
+        .option("cloudFiles.schemaLocation", f"{checkpoint_path}/_schema")
+        .option("cloudFiles.schemaEvolutionMode", "rescue")
+        .option("cloudFiles.partitionColumns", "ano")
+        .option("cloudFiles.inferColumnTypes", "true")
+        .option("multiLine", "true")
+        .load(landing_path)
+        .selectExpr("*", "_metadata.file_path AS _source_file", "current_timestamp() AS _ingested_at")
+    )
+
+    query = (
+        documents.writeStream.format("delta")
+        .outputMode("append")
+        .option("checkpointLocation", checkpoint_path)
+        .trigger(availableNow=True)
+        .toTable(target_table)
+    )
+    query.awaitTermination()
+
+    after = spark.table(target_table).count()
+    print(f"{target_table}: {after - before} linhas novas (total na tabela: {after} arquivos)")
+    return target_table
+
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## 5 · Parâmetros e execução
+# MAGIC
+# MAGIC No uso manual, `extrair` vem como `sim` para facilitar a primeira carga. No Job do bundle, `extrair` vem como `nao` no nível do Job para reprocessar com segurança sem repetir chamadas desnecessárias à API.
+
+# COMMAND ----------
+
+dbutils.widgets.dropdown("severidade", "CRITICAL", list(SEVERIDADES))
+dbutils.widgets.text("ano", "2026")
+dbutils.widgets.dropdown("extrair", "sim", ["sim", "nao"])
+
+SEVERIDADE = dbutils.widgets.get("severidade").strip().upper()
+ANO = int(dbutils.widgets.get("ano").strip())
+EXTRAIR = dbutils.widgets.get("extrair").strip().lower() == "sim"
+
+if SEVERIDADE not in SEVERIDADES:
+    raise ValueError(f"Severidade inválida: {SEVERIDADE}. Use uma de {list(SEVERIDADES)}.")
+
+print(f"severidade={SEVERIDADE} ano={ANO} extrair={EXTRAIR}")
+
+# COMMAND ----------
+
+if EXTRAIR:
+    extract_year_to_landing(SEVERIDADE, ANO)
+
+target_table = load_bronze(SEVERIDADE)
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## 6 · Conferência da Bronze contra o `totalResults` informado pela API
+# MAGIC
+# MAGIC Confere se cada arquivo mensal carregado na Bronze preserva exatamente o mesmo número de CVEs em `size(vulnerabilities)` que a API informou em `totalResults`, sem dados perdidos no `_rescued_data`.
+
+# COMMAND ----------
+
+display(
+    spark.sql(f"""
+        SELECT
+            severidade,
+            CAST(ano AS INT) AS ano,
+            COUNT(*) AS arquivos,
+            SUM(totalResults) AS total_api,
+            SUM(size(vulnerabilities)) AS total_bronze,
+            SUM(CASE WHEN totalResults = size(vulnerabilities) THEN 1 ELSE 0 END) AS meses_ok,
+            SUM(CASE WHEN _rescued_data IS NOT NULL THEN 1 ELSE 0 END) AS linhas_com_rescued
+        FROM {target_table}
+        WHERE CAST(ano AS INT) = {ANO}
+        GROUP BY severidade, CAST(ano AS INT)
+    """)
+)
