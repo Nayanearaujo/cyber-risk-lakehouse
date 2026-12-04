@@ -1,20 +1,19 @@
 # Databricks notebook source
 # MAGIC %md
-# MAGIC # 04 · Feature Engineering e Baseline de Priorização de Risco (MLflow)
+# MAGIC # 04 · Feature Engineering, Explicabilidade e Baseline de Priorização (MLflow)
 # MAGIC
-# MAGIC Este notebook é uma extensão analítica construída sobre a camada Silver (`cyber_risk.silver.cves`) para responder a uma dor real de times de segurança: quando uma vulnerabilidade é publicada, ela já traz descrição técnica, fraqueza (`CWE`), organização publicadora (`CNA`) e referências, muitas vezes antes de receber a avaliação CVSS final.
+# MAGIC Este notebook constrói uma feature table reutilizável (`cyber_risk.gold.cves_features_ml`) e um baseline supervisionado interpretável registrado no **MLflow** para priorizar vulnerabilidades com maior probabilidade de severidade `CRITICAL`.
 # MAGIC
-# MAGIC Decisões de rigor metodológico adotadas aqui:
-# MAGIC - **Sem vazamento de dados (no data leakage):** não usamos `cvss_score`, `attack_vector`, `privileges_required`, `impact_score` nem `exploitability_score` como entrada do modelo, pois esses campos definem matematicamente o alvo (`CRITICAL`).
-# MAGIC - **Validação temporal (out-of-time):** o modelo é treinado nas CVEs publicadas de janeiro a setembro de 2026 e avaliado nas CVEs de outubro a dezembro de 2026, simulando o uso real em produção.
-# MAGIC - **Interpretabilidade:** usamos um pipeline transparente (`TfidfVectorizer` + `OneHotEncoder` + `StandardScaler` + `LogisticRegression` balanceada) com métricas e principais sinais de risco registrados no **MLflow**.
+# MAGIC Decisões de rigor metodológico e transparência científica:
+# MAGIC - **Sem vazamento de campos CVSS:** não usamos `cvss_score`, `attack_vector`, `privileges_required`, `impact_score` nem `exploitability_score` na entrada do modelo, pois esses campos definem matematicamente o alvo.
+# MAGIC - **Validação temporal (out-of-time):** treino em Jan-Set/2026 e teste em Out-Dez/2026.
+# MAGIC - **Explicabilidade por CVE:** para cada vulnerabilidade pontuada, extraímos os **3 fatores positivos de maior peso** (`fatores_risco_top_tokens`) calculados diretamente a partir da contribuição `valor_feature * coeficiente` da Regressão Logística.
+# MAGIC - **Limite metodológico explícito:** como a coleta da NVD filtra CVEs já pontuadas em CVSS v3.1 (`CRITICAL`, `HIGH` e `MEDIUM`) e usa o snapshot mais recente da Silver (onde CWE, CPEs e referências podem ter sido enriquecidos após a publicação inicial), o baseline comprova capacidade de separação supervisionada sem usar métricas CVSS, mas uma operação em produção no "Dia 0" (antes da análise da NIST) exigiria incluir CVEs ainda sem CVSS e reconstruir features com snapshots históricos da publicação.
 
 # COMMAND ----------
 
 # MAGIC %md
 # MAGIC ## 1 · Construção da tabela de features (`cyber_risk.gold.cves_features_ml`)
-# MAGIC
-# MAGIC Extraímos atributos estruturados e sinais textuais disponíveis no momento da publicação da CVE, gravando uma tabela Delta limpa e reutilizável na camada Gold.
 
 # COMMAND ----------
 
@@ -36,6 +35,8 @@ features_df = silver.select(
     F.when(F.col("severidade_fatia") == "CRITICAL", F.lit(1)).otherwise(F.lit(0)).alias("alvo_critical"),
     "eh_explorada_cisa_kev",
     "cwe_principal",
+    "vendor_principal",
+    "produto_principal",
     "source_identifier",
     "qtd_referencias",
     "qtd_cpes_afetados",
@@ -62,7 +63,7 @@ features_df = silver.select(
 spark.sql(f"""
     ALTER TABLE {FEATURES_TABLE}
     SET TBLPROPERTIES (
-        'comment' = 'Feature table de risco cibernético construída apenas com sinais disponíveis na publicação da CVE (sem data leakage de campos CVSS).'
+        'comment' = 'Feature table de risco cibernético construída sem uso de variáveis CVSS na entrada.'
     )
 """)
 
@@ -71,15 +72,14 @@ print(f"{FEATURES_TABLE}: {spark.table(FEATURES_TABLE).count()} linhas gravadas.
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## 2 · Treinamento temporal (Jan a Set) e avaliação (Out a Dez) no MLflow
-# MAGIC
-# MAGIC Como o volume de 2026 tem cerca de 15 mil CVEs, o treinamento em `scikit-learn` roda em poucos segundos no compute serverless, registrando parâmetros, métricas (`ROC AUC`, `PR AUC`, `F1`, `Precision`, `Recall`) e os sinais mais fortes no experimento do MLflow.
+# MAGIC ## 2 · Treinamento temporal (Jan-Set) e avaliação out-of-time (Out-Dez) no MLflow
 
 # COMMAND ----------
 
 import mlflow
 import numpy as np
 import pandas as pd
+from scipy import sparse
 from sklearn.compose import ColumnTransformer
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
@@ -166,28 +166,54 @@ print(f"MLflow run_id       : {mlflow_run_id}")
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## 3 · Principais sinais que aumentam a chance de uma CVE ser `CRITICAL`
+# MAGIC ## 3 · Explicabilidade local por CVE (`fatores_risco_top_tokens`)
 # MAGIC
-# MAGIC Como o modelo é linear, conseguimos inspecionar diretamente quais termos, CWEs e atributos estruturados mais empurram a probabilidade de risco crítico para cima.
+# MAGIC Para cada linha pontuada, calculamos a contribuição individual `valor_transformado * coeficiente` e selecionamos os 3 sinais positivos mais relevantes (termos TF-IDF, CWE ou flags de risco). Assim, o analista de SecOps entende imediatamente por que uma CVE recebeu score alto sem precisar abrir o boletim externo.
 
 # COMMAND ----------
 
 feature_names = model.named_steps["prep"].get_feature_names_out()
 coefs = model.named_steps["clf"].coef_[0]
-top_idx = np.argsort(coefs)[::-1][:15]
 
-top_features_df = spark.createDataFrame(
-    [(str(feature_names[i]), round(float(coefs[i]), 4)) for i in top_idx],
-    ["feature", "peso_log_odds_critical"],
-)
-display(top_features_df)
+clean_labels = []
+for raw_name in feature_names:
+    if raw_name.startswith("txt__"):
+        clean_labels.append(raw_name.replace("txt__", ""))
+    elif raw_name.startswith("cat__cwe_principal_"):
+        clean_labels.append(raw_name.replace("cat__cwe_principal_", ""))
+    elif raw_name.startswith("cat__source_identifier_"):
+        clean_labels.append("CNA:" + raw_name.replace("cat__source_identifier_", "").split("@")[0])
+    elif raw_name.startswith("num__"):
+        clean_labels.append(raw_name.replace("num__", ""))
+    else:
+        clean_labels.append(raw_name)
+clean_labels = np.array(clean_labels)
+
+X_all = model.named_steps["prep"].transform(pdf[num_cols + cat_cols + [text_col]])
+if not sparse.issparse(X_all):
+    X_all = sparse.csr_matrix(X_all)
+else:
+    X_all = X_all.tocsr()
+
+top_factors_list = []
+for i in range(X_all.shape[0]):
+    row_start, row_end = X_all.indptr[i], X_all.indptr[i + 1]
+    cols_idx = X_all.indices[row_start:row_end]
+    vals = X_all.data[row_start:row_end]
+    contribs = vals * coefs[cols_idx]
+    pos_mask = contribs > 0.05
+    if np.any(pos_mask):
+        pos_cols = cols_idx[pos_mask]
+        pos_contribs = contribs[pos_mask]
+        best = pos_cols[np.argsort(pos_contribs)[::-1][:3]]
+        top_factors_list.append(", ".join(clean_labels[best]))
+    else:
+        top_factors_list.append("sem sinal forte")
 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## 4 · Gravação da tabela de priorização na Gold (`cyber_risk.gold.cves_priorizacao_risco`)
-# MAGIC
-# MAGIC Pontuamos toda a base com a probabilidade estimada e classificamos cada CVE em faixas operacionais (`P1 - Urgente`, `P2 - Alta`, `P3 - Monitorar`), registrando o `mlflow_run_id` para auditoria do modelo.
+# MAGIC ## 4 · Gravação da tabela de priorização com explicabilidade (`cyber_risk.gold.cves_priorizacao_risco`)
 
 # COMMAND ----------
 
@@ -200,6 +226,8 @@ scoring_pdf = pd.DataFrame(
         "mes_publicacao": pdf["mes_publicacao"].astype(int),
         "conjunto_validacao": np.where(train_mask, "treino_jan_set", "teste_out_dez"),
         "eh_explorada_cisa_kev": pdf["eh_explorada_cisa_kev"].astype(bool),
+        "vendor_principal": pdf["vendor_principal"],
+        "produto_principal": pdf["produto_principal"],
         "cwe_principal": pdf["cwe_principal"],
         "prob_critical": np.round(all_probs, 4),
         "faixa_prioridade": np.where(
@@ -207,6 +235,7 @@ scoring_pdf = pd.DataFrame(
             "P1 - Urgente",
             np.where(all_probs >= 0.40, "P2 - Alta", "P3 - Monitorar"),
         ),
+        "fatores_risco_top_tokens": top_factors_list,
         "mlflow_run_id": mlflow_run_id,
     }
 )
@@ -223,21 +252,16 @@ scoring_pdf = pd.DataFrame(
 spark.sql(f"""
     ALTER TABLE {SCORING_TABLE}
     SET TBLPROPERTIES (
-        'comment' = 'Priorização de risco crítico gerada pelo baseline interpretável logado no MLflow, sem uso de variáveis CVSS na entrada.'
+        'comment' = 'Priorização de risco crítico gerada pelo baseline interpretável logado no MLflow, com explicabilidade por CVE (fatores_risco_top_tokens) e sem uso de variáveis CVSS na entrada.'
     )
 """)
 
 display(
     spark.sql(f"""
-        SELECT
-            conjunto_validacao,
-            faixa_prioridade,
-            COUNT(*) AS total_cves,
-            COUNT_IF(severidade_fatia = 'CRITICAL') AS reais_critical,
-            ROUND(100.0 * COUNT_IF(severidade_fatia = 'CRITICAL') / COUNT(*), 1) AS taxa_real_critical_pct,
-            COUNT_IF(eh_explorada_cisa_kev) AS cisa_kev
+        SELECT cve_id, prob_critical, faixa_prioridade, severidade_fatia, vendor_principal, fatores_risco_top_tokens
         FROM {SCORING_TABLE}
-        GROUP BY conjunto_validacao, faixa_prioridade
-        ORDER BY conjunto_validacao, faixa_prioridade
+        WHERE conjunto_validacao = 'teste_out_dez'
+        ORDER BY prob_critical DESC
+        LIMIT 10
     """)
 )

@@ -23,6 +23,7 @@
 
 # COMMAND ----------
 
+import hashlib
 import json
 import re
 import time
@@ -155,6 +156,16 @@ def fetch_month(session, headers, severidade, year, month, now_utc):
 
 # COMMAND ----------
 
+def _canonical_vuln_hash(document):
+    encoded = json.dumps(document.get("vulnerabilities", []), sort_keys=True, ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _latest_month_file(year_dir, month):
+    candidates = sorted(year_dir.glob(f"mes={month:02d}*.json"))
+    return candidates[-1] if candidates else None
+
+
 def extract_year_to_landing(severidade, year):
     folder, _ = SEVERIDADES[severidade]
     api_key = get_nvd_api_key()
@@ -169,17 +180,37 @@ def extract_year_to_landing(severidade, year):
     last_month = now_utc.month if year == now_utc.year else 12
     failures = []
     total_ano = 0
+    novos_arquivos = 0
+    rev_tag = now_utc.strftime("%Y%m%dT%H%M%SZ")
+    year_dir = LANDING_ROOT / folder / f"ano={year}"
 
     with requests.Session() as session:
         for month in range(1, last_month + 1):
             period = f"{year}-{month:02d}"
-            path = LANDING_ROOT / folder / f"ano={year}" / f"mes={month:02d}.json"
+            base_path = year_dir / f"mes={month:02d}.json"
             try:
                 document, expected = fetch_month(session, headers, severidade, year, month, now_utc)
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+                new_hash = _canonical_vuln_hash(document)
+                latest_existing = _latest_month_file(year_dir, month) if year_dir.exists() else None
+
+                if latest_existing is None:
+                    year_dir.mkdir(parents=True, exist_ok=True)
+                    base_path.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+                    novos_arquivos += 1
+                    acao = f"novo ({base_path.name})"
+                else:
+                    old_doc = json.loads(latest_existing.read_text(encoding="utf-8"))
+                    if _canonical_vuln_hash(old_doc) == new_hash:
+                        acao = f"sem alteração ({latest_existing.name})"
+                    else:
+                        # Arquivo imutável com timestamp para o Auto Loader ingerir revisões
+                        rev_path = year_dir / f"mes={month:02d}_rev={rev_tag}.json"
+                        rev_path.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+                        novos_arquivos += 1
+                        acao = f"revisão salva ({rev_path.name})"
+
                 total_ano += expected
-                print(f"{period} | {severidade:<8} | {expected:>5} CVEs conferidas (totalResults={expected})")
+                print(f"{period} | {severidade:<8} | {expected:>5} CVEs | {acao}")
                 time.sleep(REQUEST_DELAY_SECONDS)
             except Exception as error:
                 failures.append(f"{period}: {error}")
@@ -187,7 +218,7 @@ def extract_year_to_landing(severidade, year):
     if failures:
         raise RuntimeError("Extração incompleta na Landing:\n" + "\n".join(failures))
 
-    print(f"Total conferido na Landing ({severidade} / {year}): {total_ano} CVEs em {last_month} arquivos.")
+    print(f"Total conferido na Landing ({severidade} / {year}): {total_ano} CVEs | novos arquivos: {novos_arquivos}")
     return total_ano
 
 

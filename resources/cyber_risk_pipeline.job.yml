@@ -11,6 +11,8 @@ resources:
           default: "2026"
         - name: extrair
           default: "nao"
+        - name: backfill_contrato
+          default: "nao"
 
       tasks:
         - task_key: bronze_critical
