@@ -1,0 +1,83 @@
+resources:
+  jobs:
+    pipeline_risco_cibernetico:
+      name: "pipeline_risco_cibernetico"
+      description: "Orquestra Bronze (3 severidades), Silver com Data Quality e MERGE, Gold analítica e baseline de priorização no MLflow."
+      performance_target: STANDARD
+      max_concurrent_runs: 1
+
+      parameters:
+        - name: ano
+          default: "2026"
+        - name: extrair
+          default: "nao"
+
+      tasks:
+        - task_key: bronze_critical
+          notebook_task:
+            notebook_path: ../src/01_bronze_ingestao_cves.py
+            source: WORKSPACE
+            base_parameters:
+              severidade: CRITICAL
+
+        - task_key: bronze_high
+          notebook_task:
+            notebook_path: ../src/01_bronze_ingestao_cves.py
+            source: WORKSPACE
+            base_parameters:
+              severidade: HIGH
+
+        - task_key: bronze_medium
+          notebook_task:
+            notebook_path: ../src/01_bronze_ingestao_cves.py
+            source: WORKSPACE
+            base_parameters:
+              severidade: MEDIUM
+
+        - task_key: silver_critical
+          depends_on:
+            - task_key: bronze_critical
+          notebook_task:
+            notebook_path: ../src/02_silver_merge_cves.py
+            source: WORKSPACE
+            base_parameters:
+              severidade: CRITICAL
+              simular_revisao: nao
+
+        # As três fatias fazem MERGE na mesma tabela (cyber_risk.silver.cves):
+        # encadear uma por vez evita ConcurrentAppendException no Delta Lake.
+        - task_key: silver_high
+          depends_on:
+            - task_key: bronze_high
+            - task_key: silver_critical
+          notebook_task:
+            notebook_path: ../src/02_silver_merge_cves.py
+            source: WORKSPACE
+            base_parameters:
+              severidade: HIGH
+              simular_revisao: nao
+
+        - task_key: silver_medium
+          depends_on:
+            - task_key: bronze_medium
+            - task_key: silver_high
+          notebook_task:
+            notebook_path: ../src/02_silver_merge_cves.py
+            source: WORKSPACE
+            base_parameters:
+              severidade: MEDIUM
+              simular_revisao: nao
+
+        - task_key: gold_risco_cves
+          depends_on:
+            - task_key: silver_medium
+          notebook_task:
+            notebook_path: ../src/03_gold_risk_marts.sql
+            source: WORKSPACE
+
+        - task_key: ml_priorizacao_risco
+          depends_on:
+            - task_key: gold_risco_cves
+          notebook_task:
+            notebook_path: ../src/04_ml_risk_prioritization.py
+            source: WORKSPACE
