@@ -3,7 +3,8 @@
 Execução completa no Databricks Free Edition sobre os dados de 2026 (janeiro a 04/12/2026).
 
 - **Job DAB:** `[dev nayane_oaraujo] pipeline_risco_cibernetico` (8 tasks, compute serverless `STANDARD`)
-- **Execução completa com todas as 8 tasks verdes:** `run_id = 477295603295175` (4 min 24 s) · [Ver run no Databricks](https://dbc-45143533-298c.cloud.databricks.com/jobs/40229019345506/runs/477295603295175?o=7474645586750804)
+- **Execução idempotente (2ª rodada):** `run_id = 477295603295175` (4 min 24 s, 0 linhas modificadas na Silver)
+- **Execução completa com evolução de contrato (CPE + multi-CWE + 6 Gold + explicabilidade ML):** `run_id = 549474176318866` (5 min 48 s, todas as 8 tasks `SUCCESS`) · [Ver run no Databricks](https://dbc-45143533-298c.cloud.databricks.com/jobs/40229019345506/runs/549474176318866?o=7474645586750804)
 
 ## 1. Conferência Landing e Bronze contra a API NVD
 
@@ -27,14 +28,18 @@ Na segunda execução (via Job DAB com `extrair = nao`), as três tarefas Bronze
 | 4 | `MERGE` | 2ª carga `CRITICAL` (Job DAB) | **0** | **0** |
 | 5 | `MERGE` | 2ª carga `HIGH` (Job DAB) | **0** | **0** |
 | 6 | `MERGE` | 2ª carga `MEDIUM` (Job DAB) | **0** | **0** |
+| 7 | `ADD COLUMNS` | Evolução de contrato (CPE, `cwes_todos`, `dq_sem_cvss_v31`) | | |
+| 8 | `MERGE` | Backfill controlado `CRITICAL` (`backfill_contrato = sim`) | 0 | 2.284 |
+| 9 | `MERGE` | Backfill controlado `HIGH` (`backfill_contrato = sim`) | 0 | 5.843 |
+| 10 | `MERGE` | Backfill controlado `MEDIUM` (`backfill_contrato = sim`) | 0 | 7.346 |
 
-Total na Silver: **15.473 linhas**, **15.473 `cve_id` distintos** (0 chaves nulas, 0 duplicatas, 80 CVEs ativamente exploradas no CISA KEV).
+Total na Silver: **15.473 linhas**, **15.473 `cve_id` distintos** (0 chaves nulas, 0 duplicatas, 80 CVEs ativamente exploradas no CISA KEV, 94,94% com CWE específico, 95,55% com fornecedor CPE mapeado).
 
-## 3. Conferência Gold contra a Silver
+## 3. Conferência Gold contra a Silver (`pipeline_observabilidade`)
 
-| Silver válida | Gold por mês | Gold por CWE | Gold por vetor | Soma % (vetor) | Status |
-|---:|---:|---:|---:|---:|---|
-| 15.473 | 15.473 | 15.473 | 15.473 | 100,01% | **OK** |
+| Silver válida | Gold por mês | Gold por CWE | Gold por vetor | Gold por vendor | Soma % (vetor) | Retenção | Status |
+|---:|---:|---:|---:|---:|---:|---:|---|
+| 15.473 | 15.473 | 15.473 | 15.473 | 15.473 | 100,01% | **100,00%** | **OK** |
 
 *(A diferença de 0,01 ponto percentual vem do arredondamento das faixas a duas casas, dentro da tolerância da conferência.)*
 
@@ -53,29 +58,41 @@ Um terço da base (32,4%) concentra **86,9% das vulnerabilidades críticas** e *
 
 ### Top 5 fraquezas técnicas (`cves_por_cwe`, ordenadas por `CRITICAL`)
 
-| CWE | Total | `CRITICAL` | CISA KEV | % remoto sem auth | Nota média |
-|---|---:|---:|---:|---:|---:|
-| `CWE-74` (Injection) | 408 | 239 | 0 | 65,44% | 9,00 |
-| `CWE-89` (SQL Injection) | 424 | 162 | 2 | 54,01% | 8,53 |
-| `CWE-78` (OS Command Injection) | 381 | 94 | 5 | 27,30% | 8,46 |
-| `CWE-22` (Path Traversal) | 520 | 88 | 1 | 44,81% | 7,42 |
-| `CWE-287` (Improper Authentication) | 192 | 75 | 3 | 68,23% | 8,24 |
+| CWE | Total | `CRITICAL` | CISA KEV | Ponto cego (KEV fora de CRITICAL) | % remoto sem auth | Nota média |
+|---|---:|---:|---:|---:|---:|---:|
+| `CWE-74` (Injection) | 408 | 239 | 0 | 0 | 65,44% | 9,00 |
+| `CWE-89` (SQL Injection) | 425 | 163 | 2 | 0 | 54,12% | 8,53 |
+| `CWE-78` (OS Command Injection) | 381 | 94 | 5 | 2 | 27,30% | 8,46 |
+| `CWE-22` (Path Traversal) | 526 | 90 | 1 | 1 | 45,06% | 7,42 |
+| `CWE-287` (Improper Authentication) | 193 | 75 | 3 | 1 | 67,88% | 8,22 |
+
+### Top 5 fornecedores CPE (`cves_por_vendor`, ordenados por `CRITICAL`)
+
+| Fornecedor (CPE) | Total | `CRITICAL` | Exposição máxima | CISA KEV | % remoto sem auth | Nota média |
+|---|---:|---:|---:|---:|---:|---:|
+| `ibm` | 543 | 97 | 210 | 0 | 43,09% | 7,34 |
+| `microsoft` | 607 | 76 | 162 | 4 | 38,06% | 7,45 |
+| `mozilla` | 108 | 75 | 100 | 0 | 98,15% | 8,98 |
+| `fabian` | 52 | 44 | 44 | 0 | 86,54% | 9,20 |
+| `google` | 252 | 40 | 35 | 4 | 74,21% | 7,17 |
 
 ## 5. Avaliação temporal do baseline ML no MLflow
 
-- **MLflow `run_id`:** `50443bc308c34cea8b61ed3a2a1d389f` (`baseline_logreg_temporal_2026`)
+- **MLflow `run_id`:** `a53ffaf670dc4088a5f975d2660d5737` (`baseline_logreg_temporal_2026`)
 - **Split out-of-time:** treino Jan-Set/2026 (13.882 CVEs) vs teste Out-Dez/2026 (1.591 CVEs, prevalência real de `CRITICAL` = 9,4%)
-- **Métricas no teste:** `ROC AUC = 0,8337` | `PR AUC = 0,3362` | `Recall (CRITICAL) = 70,7%` | `F1 = 0,3746`
+- **Métricas no teste:** `ROC AUC = 0,8355` | `PR AUC = 0,3369` | `Recall (CRITICAL) = 70,7%` | `F1 = 0,3746`
+- **Curva de ganho acumulado (out-of-time):** inspecionar apenas os **top 10% do backlog** (160 CVEs) captura **44,0% das `CRITICAL` (Lift 4,40x)** e **35,0% das CISA KEV**; os **top 20%** capturam **63,3% das `CRITICAL`** e **50,0% das CISA KEV**.
 
 | Conjunto | Faixa de prioridade | Total CVEs | Reais `CRITICAL` | Taxa real `CRITICAL` | CISA KEV |
 |---|---|---:|---:|---:|---:|
 | Teste (Out-Dez) | `P1 - Urgente` | 191 | 72 | **37,7%** | 9 |
-| Teste (Out-Dez) | `P2 - Alta` | 346 | 46 | 13,3% | 5 |
-| Teste (Out-Dez) | `P3 - Monitorar` | 1.054 | 32 | 3,0% | 6 |
+| Teste (Out-Dez) | `P2 - Alta` | 347 | 47 | 13,5% | 5 |
+| Teste (Out-Dez) | `P3 - Monitorar` | 1.053 | 31 | 2,9% | 6 |
 
-Na fila `P1 - Urgente` (apenas 12% das CVEs novas de Out-Dez), a densidade de falhas `CRITICAL` é **4x maior que a média** e já captura quase metade das críticas e das CISA KEV antes mesmo da avaliação CVSS.
+Na fila `P1 - Urgente` (apenas 12% das CVEs novas de Out-Dez), a densidade de falhas `CRITICAL` é **4,0x maior que a média** e captura **45% das CISA KEV** do trimestre, acompanhada dos 3 principais fatores positivos por CVE (`fatores_risco_top_tokens`).
 
 ## 6. Onde travou e como foi resolvido
 
 1. **Erro `400 Bad Request` da Cloudflare na primeira chamada à NVD:** ao colar a chave no prompt oculto do PowerShell no Windows (`databricks secrets put-secret`), um caractere de controle extra acabou salvo junto do segredo (tamanho 37 em vez de 36). A solução foi validar e extrair o padrão UUID de 36 caracteres direto no código de leitura do secret (sem nunca exibir a chave), resolvendo o erro definitivamente.
 2. **Incompatibilidade de schema ao unir tabelas Bronze diretamente:** a fatia `HIGH` trouxe um campo opcional (`evaluatorComment`) ausente em `CRITICAL`. Em vez de forçar `UNION` sobre o struct bruto completo, as conferências calculam `size(vulnerabilities)` por tabela antes de consolidar, e a Silver aplica schema explícito.
+3. **Erro `INVALID_ARRAY_INDEX` em modo Spark ANSI no Serverless:** ao normalizar arrays potencialmente vazios na Silver (como `filter(cvssMetricV31, ...)` ou lista de CWEs específicos), `element_at(..., 1)` lança exceção em Spark ANSI quando o array tem 0 elementos. A correção foi substituir todos os acessos posicionais por `get(..., 0)` (tolerante a índice fora do limite, retornando `NULL`) com `coalesce(..., cast(array() as array<string>))` nos níveis aninhados de CPE/CWE.

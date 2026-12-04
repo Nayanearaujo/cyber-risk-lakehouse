@@ -78,8 +78,12 @@ def check_bundle_and_job_dag():
             errors.append("max_concurrent_runs deve ser 1")
 
         param_names = {p["name"]: p["default"] for p in job.get("parameters", [])}
-        if param_names.get("ano") != "2026" or param_names.get("extrair") != "nao":
-            errors.append("Parâmetros do Job devem declarar ano='2026' e extrair='nao'")
+        if (
+            param_names.get("ano") != "2026"
+            or param_names.get("extrair") != "nao"
+            or param_names.get("backfill_contrato") != "nao"
+        ):
+            errors.append("Parâmetros do Job devem declarar ano='2026', extrair='nao' e backfill_contrato='nao'")
         if "severidade" in param_names:
             errors.append("severidade não pode ficar nos parâmetros do Job (sobrescreveria as tasks)")
 
@@ -125,6 +129,9 @@ def check_dashboard_json():
 
     if not doc.get("datasets") or not doc.get("pages"):
         errors.append("Dashboard deve declarar datasets e pages")
+    canvas_pages = [p for p in doc.get("pages", []) if p.get("pageType") == "PAGE_TYPE_CANVAS"]
+    if len(canvas_pages) < 4:
+        errors.append(f"Dashboard deve conter 4 páginas analíticas (encontradas: {len(canvas_pages)})")
     for ds in doc.get("datasets", []):
         sql_text = "".join(ds.get("queryLines", []))
         if "cyber_risk." in sql_text:

@@ -12,7 +12,7 @@ Todo o fluxo é declarado como código via Databricks Asset Bundles (`databricks
 |---|---|---|
 | Catálogo | `cyber_risk` | Isolamento completo dos dados do projeto |
 | Schemas | `bronze`, `silver`, `gold` | Separação das camadas medalhão |
-| Volume Landing | `/Volumes/cyber_risk/bronze/landing/<severidade>/ano=2026/mes=MM.json` | Arquivos JSON mensais conferidos contra `totalResults` |
+| Volume Landing | `/Volumes/cyber_risk/bronze/landing/<severidade>/ano=2026/mes=MM*.json` | Snapshots JSON imutáveis (com arquivo de revisão `_rev=<ts>` apenas quando o conteúdo muda) conferidos contra `totalResults` |
 | Volume Checkpoints | `/Volumes/cyber_risk/bronze/checkpoints/cves_<severidade>_raw` | Estado do Auto Loader e `_schema` isolados por fatia |
 | Secret Scope | `cyber-risk` (chave `nvd_api_key`) | Chave pessoal da API NVD lida somente por `dbutils.secrets.get` |
 
@@ -34,12 +34,12 @@ flowchart TD
 
 - **Bronze em paralelo (`bronze_critical`, `bronze_high`, `bronze_medium`):** cada severidade escreve em sua própria pasta, checkpoint e tabela Delta (`cves_critical_raw`, `cves_high_raw`, `cves_medium_raw`), sem risco de colisão.
 - **Silver encadeada (`silver_critical` -> `silver_high` -> `silver_medium`):** as três fatias executam `MERGE INTO cyber_risk.silver.cves`. Rodar uma por vez evita `ConcurrentAppendException` no Delta Lake.
-- **Gold unificada (`gold_risco_cves`):** recria as três tabelas analíticas no mesmo passo e roda a conferência conjunta de soma contra a Silver.
-- **Extensão ML (`ml_priorizacao_risco`):** constrói a feature table sem vazamento de campos CVSS, treina o baseline temporal com MLflow e grava a tabela de priorização na Gold.
+- **Gold unificada (`gold_risco_cves`):** recria as seis tabelas analíticas e operacionais (`cves_por_mes`, `cves_por_cwe`, `cves_por_vetor_ataque`, `cves_por_vendor`, `cves_cisa_kev_acao` e `pipeline_observabilidade`) e roda a conferência conjunta de soma contra a Silver.
+- **Extensão ML (`ml_priorizacao_risco`):** constrói a feature table sem vazamento de campos CVSS, treina o baseline temporal com MLflow e grava a tabela de priorização na Gold com explicabilidade local (`fatores_risco_top_tokens`).
 
 ## Precedência de parâmetros
 
-- **No nível do Job (`parameters`):** `ano = "2026"` e `extrair = "nao"`. Mudam entre execuções e valem para todas as tasks juntas. O padrão `extrair = "nao"` protege o Job contra chamadas repetidas e desnecessárias à API; para baixar novos meses ou outro ano, basta rodar `databricks bundle run pipeline_risco_cibernetico -p dev --params ano=2026,extrair=sim`.
+- **No nível do Job (`parameters`):** `ano = "2026"`, `extrair = "nao"` e `backfill_contrato = "nao"`. Mudam entre execuções e valem para todas as tasks juntas. O padrão `extrair = "nao"` protege o Job contra chamadas repetidas e desnecessárias à API; para baixar novos meses ou outro ano, basta rodar `databricks bundle run pipeline_risco_cibernetico -p dev --params ano=2026,extrair=sim`. Quando o contrato Silver evolui com colunas novas, `backfill_contrato = "sim"` permite o preenchimento controlado uma única vez sem abrir mão da idempotência em execuções normais.
 - **No nível da task (`base_parameters`):** `severidade` (`CRITICAL`, `HIGH`, `MEDIUM`). Nunca vai para o nível do Job, pois parâmetros do Job sobrescrevem `base_parameters`.
 - **No notebook (`dbutils.widgets`):** define os padrões para execução manual interativa.
 
