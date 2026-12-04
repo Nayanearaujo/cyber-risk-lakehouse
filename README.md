@@ -22,6 +22,10 @@ flowchart LR
     S --> G2["gold.cves_por_cwe"]
     S --> G3["gold.cves_por_vetor_ataque"]
     S --> ML["gold.cves_features_ml -> MLflow -> gold.cves_priorizacao_risco"]
+    G1 --> DASH["AI/BI Dashboard (2 paginas)"]
+    G2 --> DASH
+    G3 --> DASH
+    ML --> DASH
 ```
 
 Detalhes completos em [docs/ARQUITETURA.md](docs/ARQUITETURA.md), [docs/DADOS.md](docs/DADOS.md) e [docs/VALIDACAO.md](docs/VALIDACAO.md).
@@ -62,12 +66,23 @@ Execução completa `477295603295175` concluída com **SUCCESS** em todas as 8 t
 - **Gold:** `gold_risco_cves`
 - **ML / MLflow:** `ml_priorizacao_risco`
 
+## AI/BI Dashboard (Lakeview, versionado no DAB)
+
+O painel `Cyber Risk Lakehouse: Panorama 2026 (NVD & MLflow)` está versionado como código em [dashboards/cyber_risk_dashboard.lvdash.json](dashboards/cyber_risk_dashboard.lvdash.json) e implantado automaticamente pelo bundle em [resources/cyber_risk_dashboard.dashboard.yml](resources/cyber_risk_dashboard.dashboard.yml) usando lookup dinâmico do SQL Warehouse (`Serverless Starter Warehouse`):
+
+- **Página 1 (Panorama Executivo 2026):** 4 KPIs com sparkline mensal, evolução mensal por severidade, curva de falhas CISA KEV, perfil de exposição operacional, matriz de risco (`attack_vector` x `privileges_required`), Top 15 CWEs e tabela detalhada com destaque condicional.
+- **Página 2 (Priorização ML / MLflow):** filtro temporal (`teste_out_dez` vs `treino_jan_set`), 3 KPIs da fila `P1 - Urgente`, gráfico de lift real por faixa, matriz `Faixa ML x Severidade Real` e tabela clicável com as Top 50 CVEs priorizadas apontando direto para o boletim oficial da NIST.
+- **Filtros globais:** filtro de severidade (`CRITICAL`, `HIGH`, `MEDIUM`) sincronizado entre as páginas.
+
 ## Estrutura do repositório
 
 ```text
 cyber-risk-lakehouse/
 ├── databricks.yml                         # Bundle DAB portável (sem host/profile fixo)
+├── dashboards/
+│   └── cyber_risk_dashboard.lvdash.json   # AI/BI Dashboard de 2 páginas (Executivo + MLflow)
 ├── resources/
+│   ├── cyber_risk_dashboard.dashboard.yml # Recurso DAB do dashboard (lookup dinâmico de warehouse)
 │   └── cyber_risk_pipeline.job.yml        # Job pipeline_risco_cibernetico (8 tasks, ano e extrair)
 ├── src/
 │   ├── 00_setup_unity_catalog.sql         # Catálogo cyber_risk, schemas e volumes

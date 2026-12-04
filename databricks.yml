@@ -4,6 +4,12 @@ bundle:
 include:
   - resources/*.yml
 
+variables:
+  warehouse_id:
+    description: SQL Warehouse serverless usado pelo AI/BI Dashboard
+    lookup:
+      warehouse: "Serverless Starter Warehouse"
+
 targets:
   dev:
     mode: development

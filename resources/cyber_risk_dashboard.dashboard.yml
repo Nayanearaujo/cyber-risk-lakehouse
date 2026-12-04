@@ -1,0 +1,8 @@
+resources:
+  dashboards:
+    cyber_risk_dashboard:
+      display_name: "Cyber Risk Lakehouse: Panorama 2026 (NVD & MLflow)"
+      file_path: ../dashboards/cyber_risk_dashboard.lvdash.json
+      warehouse_id: ${var.warehouse_id}
+      dataset_catalog: cyber_risk
+      dataset_schema: gold

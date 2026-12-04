@@ -1,0 +1,972 @@
+{
+  "datasets": [
+    {
+      "name": "ds_mensal",
+      "displayName": "Evolucao Mensal (Gold)",
+      "queryLines": [
+        "SELECT mes, severidade_fatia, mes_parcial, total_cves,\n",
+        "       CASE WHEN severidade_fatia = 'CRITICAL' THEN total_cves ELSE 0 END AS cves_critical,\n",
+        "       cves_cisa_kev, score_medio, dias_medios_ate_revisao,\n",
+        "       total_cves * dias_medios_ate_revisao AS dias_ponderados\n",
+        "FROM cves_por_mes\n",
+        "ORDER BY mes, severidade_fatia"
+      ],
+      "columns": [
+        {
+          "displayName": "Total CVEs",
+          "description": "Total de vulnerabilidades no recorte selecionado",
+          "expression": "SUM(`total_cves`)"
+        },
+        {
+          "displayName": "CVEs CRITICAL",
+          "description": "Total de vulnerabilidades classificadas como CRITICAL",
+          "expression": "SUM(`cves_critical`)"
+        },
+        {
+          "displayName": "Exploradas CISA KEV",
+          "description": "Vulnerabilidades com exploracao ativa confirmada no catalogo CISA KEV",
+          "expression": "SUM(`cves_cisa_kev`)"
+        },
+        {
+          "displayName": "Dias ate Revisao",
+          "description": "Media ponderada de dias entre publicacao e ultima revisao na NVD",
+          "expression": "SUM(`dias_ponderados`) * 1.0 / SUM(`total_cves`)"
+        }
+      ]
+    },
+    {
+      "name": "ds_exposicao",
+      "displayName": "Matriz de Exposicao Operacional (Gold)",
+      "queryLines": [
+        "SELECT attack_vector, privileges_required, user_interaction, perfil_exposicao,\n",
+        "       total_cves, cves_critical, cves_high, cves_medium, cves_cisa_kev,\n",
+        "       CAST(pct_do_total AS DOUBLE) / 100.0 AS pct_total_ratio,\n",
+        "       score_medio\n",
+        "FROM cves_por_vetor_ataque\n",
+        "ORDER BY total_cves DESC"
+      ]
+    },
+    {
+      "name": "ds_top_cwe",
+      "displayName": "Top 15 Fraquezas Tecnicas CWE (Gold)",
+      "queryLines": [
+        "SELECT cwe_principal, total_cves, cves_critical, cves_high, cves_medium,\n",
+        "       cves_cisa_kev, cves_rede_sem_auth,\n",
+        "       CAST(pct_rede_sem_auth AS DOUBLE) / 100.0 AS pct_rede_sem_auth_ratio,\n",
+        "       score_medio\n",
+        "FROM cves_por_cwe\n",
+        "ORDER BY cves_critical DESC, total_cves DESC\n",
+        "LIMIT 15"
+      ]
+    },
+    {
+      "name": "ds_ml_priorizacao",
+      "displayName": "Priorizacao ML MLflow (Gold)",
+      "queryLines": [
+        "SELECT cve_id, severidade_fatia, mes_publicacao, conjunto_validacao,\n",
+        "       eh_explorada_cisa_kev, cwe_principal, prob_critical, faixa_prioridade,\n",
+        "       CASE WHEN severidade_fatia = 'CRITICAL' THEN 1 ELSE 0 END AS flag_critical,\n",
+        "       CASE WHEN faixa_prioridade = 'P1 - Urgente' THEN 1 ELSE 0 END AS flag_p1,\n",
+        "       CASE WHEN faixa_prioridade = 'P1 - Urgente' AND severidade_fatia = 'CRITICAL' THEN 1 ELSE 0 END AS flag_p1_critical,\n",
+        "       CASE WHEN faixa_prioridade = 'P1 - Urgente' AND eh_explorada_cisa_kev THEN 1 ELSE 0 END AS flag_p1_kev\n",
+        "FROM cves_priorizacao_risco"
+      ],
+      "columns": [
+        {
+          "displayName": "Fila P1 Urgente",
+          "description": "Quantidade de CVEs classificadas na faixa P1 - Urgente pelo modelo",
+          "expression": "SUM(`flag_p1`)"
+        },
+        {
+          "displayName": "Taxa Real CRITICAL em P1",
+          "description": "Percentual real de CVEs CRITICAL dentro da fila P1 - Urgente",
+          "expression": "SUM(`flag_p1_critical`) * 1.0 / NULLIF(SUM(`flag_p1`), 0)"
+        },
+        {
+          "displayName": "CISA KEV em P1",
+          "description": "Falhas ativamente exploradas capturadas logo na primeira faixa de triagem",
+          "expression": "SUM(`flag_p1_kev`)"
+        },
+        {
+          "displayName": "Taxa Real CRITICAL",
+          "description": "Proporcao de vulnerabilidades CRITICAL reais em cada faixa de prioridade",
+          "expression": "SUM(`flag_critical`) * 1.0 / COUNT(`cve_id`)"
+        }
+      ]
+    },
+    {
+      "name": "ds_ml_top50",
+      "displayName": "Top 50 CVEs Priorizadas (Gold ML)",
+      "queryLines": [
+        "SELECT cve_id, prob_critical, faixa_prioridade, severidade_fatia,\n",
+        "       eh_explorada_cisa_kev, cwe_principal, conjunto_validacao, mes_publicacao\n",
+        "FROM cves_priorizacao_risco\n",
+        "ORDER BY prob_critical DESC\n",
+        "LIMIT 50"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "overview",
+      "displayName": "Panorama Executivo 2026",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "header-overview",
+            "multilineTextboxSpec": {
+              "lines": [
+                "# Cyber Risk Lakehouse: Panorama de Vulnerabilidades 2026 (NVD / NIST)\n",
+                "\n",
+                "**Resumo executivo:** 15.473 CVEs publicadas em 2026 (`CRITICAL`, `HIGH` e `MEDIUM`). Apenas **32,4%** das falhas têm exposição remota sem autenticação e sem interação, mas elas concentram **86,9% das CRITICAL** e **71,3% das 80 falhas exploradas ativamente (CISA KEV)**. Atenção ao ponto cego: **43,8% das CISA KEV** estão em `HIGH` ou `MEDIUM`. Dezembro está em andamento (`mes_parcial = true`)."
+              ]
+            }
+          },
+          "position": { "x": 0, "y": 0, "width": 12, "height": 3 }
+        },
+        {
+          "widget": {
+            "name": "kpi-total-cves",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_mensal",
+                  "fields": [
+                    { "name": "monthly(mes)", "expression": "DATE_TRUNC(\"MONTH\", `mes`)" },
+                    { "name": "measure(Total CVEs)", "expression": "MEASURE(`Total CVEs`)" }
+                  ],
+                  "disaggregated": false,
+                  "orders": [{ "direction": "DESC", "expression": "DATE_TRUNC(\"MONTH\", `mes`)" }]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Total CVEs)",
+                  "displayName": "Total de CVEs (2026)"
+                },
+                "period": { "fieldName": "monthly(mes)" }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Total de CVEs (2026)",
+                "showDescription": true,
+                "description": "Recorte CRITICAL, HIGH e MEDIUM"
+              }
+            }
+          },
+          "position": { "x": 0, "y": 3, "width": 3, "height": 3 }
+        },
+        {
+          "widget": {
+            "name": "kpi-critical",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_mensal",
+                  "fields": [
+                    { "name": "monthly(mes)", "expression": "DATE_TRUNC(\"MONTH\", `mes`)" },
+                    { "name": "measure(CVEs CRITICAL)", "expression": "MEASURE(`CVEs CRITICAL`)" }
+                  ],
+                  "disaggregated": false,
+                  "orders": [{ "direction": "DESC", "expression": "DATE_TRUNC(\"MONTH\", `mes`)" }]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(CVEs CRITICAL)",
+                  "displayName": "CVEs CRITICAL"
+                },
+                "period": { "fieldName": "monthly(mes)" }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Vulnerabilidades CRITICAL",
+                "showDescription": true,
+                "description": "CVSS v3.1 >= 9,0 (Primary NIST)"
+              }
+            }
+          },
+          "position": { "x": 3, "y": 3, "width": 3, "height": 3 }
+        },
+        {
+          "widget": {
+            "name": "kpi-cisa-kev",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_mensal",
+                  "fields": [
+                    { "name": "monthly(mes)", "expression": "DATE_TRUNC(\"MONTH\", `mes`)" },
+                    { "name": "measure(Exploradas CISA KEV)", "expression": "MEASURE(`Exploradas CISA KEV`)" }
+                  ],
+                  "disaggregated": false,
+                  "orders": [{ "direction": "DESC", "expression": "DATE_TRUNC(\"MONTH\", `mes`)" }]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Exploradas CISA KEV)",
+                  "displayName": "CISA KEV Ativas"
+                },
+                "period": { "fieldName": "monthly(mes)" }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Exploradas Ativamente (CISA KEV)",
+                "showDescription": true,
+                "description": "45 CRITICAL, 26 HIGH e 9 MEDIUM"
+              }
+            }
+          },
+          "position": { "x": 6, "y": 3, "width": 3, "height": 3 }
+        },
+        {
+          "widget": {
+            "name": "kpi-dias-revisao",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_mensal",
+                  "fields": [
+                    { "name": "measure(Dias ate Revisao)", "expression": "MEASURE(`Dias ate Revisao`)" }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Dias ate Revisao)",
+                  "displayName": "Dias ate revisao",
+                  "format": { "type": "number-plain", "decimalPlaces": { "type": "max", "places": 1 } },
+                  "formatTemplate": "{{ @formatted }} dias"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Tempo Medio ate Revisao",
+                "showDescription": true,
+                "description": "Media ponderada (lastModified - published)"
+              }
+            }
+          },
+          "position": { "x": 9, "y": 3, "width": 3, "height": 3 }
+        },
+        {
+          "widget": {
+            "name": "chart-evolucao-mensal",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_mensal",
+                  "fields": [
+                    { "name": "mes", "expression": "`mes`" },
+                    { "name": "severidade_fatia", "expression": "`severidade_fatia`" },
+                    { "name": "sum(total_cves)", "expression": "SUM(`total_cves`)" }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "mes",
+                  "scale": { "type": "temporal" },
+                  "displayName": "Mes de publicacao (UTC)"
+                },
+                "y": {
+                  "fieldName": "sum(total_cves)",
+                  "scale": { "type": "quantitative" },
+                  "displayName": "Total de CVEs"
+                },
+                "color": {
+                  "fieldName": "severidade_fatia",
+                  "displayName": "Severidade",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      { "value": "CRITICAL", "color": "#E15759" },
+                      { "value": "HIGH", "color": "#F28E2C" },
+                      { "value": "MEDIUM", "color": "#4E79A7" }
+                    ]
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Evolucao Mensal por Severidade (2026)",
+                "showDescription": true,
+                "description": "Pico em marco (2.375 CVEs). Meses finais refletem fila de pontuacao CVSS da NIST e dezembro parcial."
+              }
+            }
+          },
+          "position": { "x": 0, "y": 6, "width": 8, "height": 6 }
+        },
+        {
+          "widget": {
+            "name": "chart-cisa-kev-mensal",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_mensal",
+                  "fields": [
+                    { "name": "mes", "expression": "`mes`" },
+                    { "name": "sum(cves_cisa_kev)", "expression": "SUM(`cves_cisa_kev`)" }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "mes",
+                  "scale": { "type": "temporal" },
+                  "displayName": "Mes (UTC)"
+                },
+                "y": {
+                  "fieldName": "sum(cves_cisa_kev)",
+                  "scale": { "type": "quantitative" },
+                  "displayName": "CVEs CISA KEV"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Exploracao Ativa (CISA KEV) por Mes",
+                "showDescription": true,
+                "description": "Novembro atingiu o pico de 12 falhas exploradas no mundo real."
+              }
+            }
+          },
+          "position": { "x": 8, "y": 6, "width": 4, "height": 6 }
+        },
+        {
+          "widget": {
+            "name": "chart-exposicao-perfil",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_exposicao",
+                  "fields": [
+                    { "name": "perfil_exposicao", "expression": "`perfil_exposicao`" },
+                    { "name": "sum(total_cves)", "expression": "SUM(`total_cves`)" },
+                    { "name": "sum(cves_critical)", "expression": "SUM(`cves_critical`)" }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "mark": { "layout": "group" },
+              "encodings": {
+                "y": {
+                  "fieldName": "perfil_exposicao",
+                  "scale": { "type": "categorical" },
+                  "displayName": "Perfil de Exposicao"
+                },
+                "x": {
+                  "scale": { "type": "quantitative" },
+                  "fields": [
+                    { "fieldName": "sum(total_cves)", "displayName": "Total de CVEs" },
+                    { "fieldName": "sum(cves_critical)", "displayName": "CRITICAL" }
+                  ]
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Exposicao Operacional: Volume Total vs CRITICAL",
+                "showDescription": true,
+                "description": "Exposicao maxima concentra 86,9% das falhas CRITICAL."
+              }
+            }
+          },
+          "position": { "x": 0, "y": 12, "width": 6, "height": 6 }
+        },
+        {
+          "widget": {
+            "name": "chart-matriz-risco",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_exposicao",
+                  "fields": [
+                    { "name": "attack_vector", "expression": "`attack_vector`" },
+                    { "name": "privileges_required", "expression": "`privileges_required`" },
+                    { "name": "sum(total_cves)", "expression": "SUM(`total_cves`)" }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "heatmap",
+              "encodings": {
+                "x": {
+                  "fieldName": "privileges_required",
+                  "scale": { "type": "categorical" },
+                  "displayName": "Privilegio Exigido"
+                },
+                "y": {
+                  "fieldName": "attack_vector",
+                  "scale": { "type": "categorical" },
+                  "displayName": "Vetor de Ataque"
+                },
+                "color": {
+                  "fieldName": "sum(total_cves)",
+                  "displayName": "CVEs",
+                  "scale": {
+                    "type": "quantitative",
+                    "colorRamp": {
+                      "mode": "custom-sequential",
+                      "colors": { "start": "#F6E8C3", "end": "#E15759" }
+                    }
+                  }
+                },
+                "label": { "show": true }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Matriz de Risco: Vetor de Ataque x Privilegio",
+                "showDescription": true,
+                "description": "Concentracao em NETWORK + NONE (ataque remoto sem autenticacao)."
+              }
+            }
+          },
+          "position": { "x": 6, "y": 12, "width": 6, "height": 6 }
+        },
+        {
+          "widget": {
+            "name": "chart-top-cwe",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_top_cwe",
+                  "fields": [
+                    { "name": "cwe_principal", "expression": "`cwe_principal`" },
+                    { "name": "cves_critical", "expression": "`cves_critical`" }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "y": {
+                  "fieldName": "cwe_principal",
+                  "scale": { "type": "categorical" },
+                  "displayName": "Fraqueza (CWE)"
+                },
+                "x": {
+                  "fieldName": "cves_critical",
+                  "scale": { "type": "quantitative" },
+                  "displayName": "CVEs CRITICAL"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Top 15 Fraquezas Tecnicas (CWE) em CVEs CRITICAL",
+                "showDescription": true,
+                "description": "CWE-74 (Injection), CWE-89 (SQLi) e CWE-78 (Command Injection) lideram."
+              }
+            }
+          },
+          "position": { "x": 0, "y": 18, "width": 6, "height": 6 }
+        },
+        {
+          "widget": {
+            "name": "table-top-cwe",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_top_cwe",
+                  "fields": [
+                    { "name": "cwe_principal", "expression": "`cwe_principal`" },
+                    { "name": "total_cves", "expression": "`total_cves`" },
+                    { "name": "cves_critical", "expression": "`cves_critical`" },
+                    { "name": "cves_cisa_kev", "expression": "`cves_cisa_kev`" },
+                    { "name": "pct_rede_sem_auth_ratio", "expression": "`pct_rede_sem_auth_ratio`" },
+                    { "name": "score_medio", "expression": "`score_medio`" }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  { "fieldName": "cwe_principal", "displayName": "CWE" },
+                  { "fieldName": "total_cves", "displayName": "Total" },
+                  { "fieldName": "cves_critical", "displayName": "CRITICAL" },
+                  {
+                    "fieldName": "cves_cisa_kev",
+                    "displayName": "CISA KEV",
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": { "operand": { "type": "data-value", "value": "3" }, "operator": ">=" },
+                          "backgroundColor": { "hex": "#F8D7DA" }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "fieldName": "pct_rede_sem_auth_ratio",
+                    "displayName": "% Remoto s/ Auth",
+                    "format": { "type": "number-percent", "decimalPlaces": { "type": "max", "places": 1 } }
+                  },
+                  {
+                    "fieldName": "score_medio",
+                    "displayName": "CVSS Medio",
+                    "format": { "type": "number", "decimalPlaces": { "type": "exact", "places": 2 } }
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Detalhamento das Principais CWEs",
+                "showDescription": true,
+                "description": "Destaque para CWEs com 3 ou mais falhas exploradas ativamente (CISA KEV)."
+              }
+            }
+          },
+          "position": { "x": 6, "y": 18, "width": 6, "height": 6 }
+        }
+      ]
+    },
+    {
+      "name": "ml_priorizacao",
+      "displayName": "Priorizacao ML (MLflow)",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "header-ml",
+            "multilineTextboxSpec": {
+              "lines": [
+                "# Triagem Preditiva de Risco Critico (Baseline MLflow)\n",
+                "\n",
+                "Modelo interpretavel (`LogisticRegression` + TF-IDF + atributos estruturados) treinado **sem vazamento de variaveis CVSS** (validacao temporal Jan-Set vs Out-Dez/2026: **ROC AUC = 0,8337**, **Recall = 70,7%**). Use o filtro ao lado para isolar apenas o conjunto out-of-time (`teste_out_dez`)."
+              ]
+            }
+          },
+          "position": { "x": 0, "y": 0, "width": 8, "height": 3 }
+        },
+        {
+          "widget": {
+            "name": "filter-conjunto-ml",
+            "queries": [
+              {
+                "name": "q_ml_conjunto",
+                "query": {
+                  "datasetName": "ds_ml_priorizacao",
+                  "fields": [{ "name": "conjunto_validacao", "expression": "`conjunto_validacao`" }],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_top50_conjunto",
+                "query": {
+                  "datasetName": "ds_ml_top50",
+                  "fields": [{ "name": "conjunto_validacao", "expression": "`conjunto_validacao`" }],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  { "fieldName": "conjunto_validacao", "displayName": "Conjunto", "queryName": "q_ml_conjunto" },
+                  { "fieldName": "conjunto_validacao", "displayName": "Conjunto", "queryName": "q_top50_conjunto" }
+                ]
+              },
+              "selection": {
+                "defaultSelection": {
+                  "values": {
+                    "dataType": "STRING",
+                    "values": [{ "value": "teste_out_dez" }]
+                  }
+                }
+              },
+              "frame": { "showTitle": true, "title": "Conjunto de Validacao (Temporal)" }
+            }
+          },
+          "position": { "x": 8, "y": 0, "width": 4, "height": 3 }
+        },
+        {
+          "widget": {
+            "name": "kpi-ml-p1-total",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_ml_priorizacao",
+                  "fields": [{ "name": "measure(Fila P1 Urgente)", "expression": "MEASURE(`Fila P1 Urgente`)" }],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": { "fieldName": "measure(Fila P1 Urgente)", "displayName": "CVEs em P1 - Urgente" }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Fila P1 - Urgente (prob >= 70%)",
+                "showDescription": true,
+                "description": "12% do volume no teste Out-Dez"
+              }
+            }
+          },
+          "position": { "x": 0, "y": 3, "width": 4, "height": 3 }
+        },
+        {
+          "widget": {
+            "name": "kpi-ml-p1-taxa",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_ml_priorizacao",
+                  "fields": [{ "name": "measure(Taxa Real CRITICAL em P1)", "expression": "MEASURE(`Taxa Real CRITICAL em P1`)" }],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Taxa Real CRITICAL em P1)",
+                  "displayName": "Taxa Real CRITICAL em P1",
+                  "format": { "type": "number-percent", "decimalPlaces": { "type": "max", "places": 1 } }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Densidade Real de CRITICAL em P1",
+                "showDescription": true,
+                "description": "4x acima da taxa media (9,4% no teste)"
+              }
+            }
+          },
+          "position": { "x": 4, "y": 3, "width": 4, "height": 3 }
+        },
+        {
+          "widget": {
+            "name": "kpi-ml-p1-kev",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_ml_priorizacao",
+                  "fields": [{ "name": "measure(CISA KEV em P1)", "expression": "MEASURE(`CISA KEV em P1`)" }],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": { "fieldName": "measure(CISA KEV em P1)", "displayName": "CISA KEV em P1" }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "CISA KEV Capturadas em P1",
+                "showDescription": true,
+                "description": "45% das falhas ativas do trimestre ja na 1a fila"
+              }
+            }
+          },
+          "position": { "x": 8, "y": 3, "width": 4, "height": 3 }
+        },
+        {
+          "widget": {
+            "name": "chart-ml-lift",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_ml_priorizacao",
+                  "fields": [
+                    { "name": "faixa_prioridade", "expression": "`faixa_prioridade`" },
+                    { "name": "measure(Taxa Real CRITICAL)", "expression": "MEASURE(`Taxa Real CRITICAL`)" }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "faixa_prioridade",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": { "by": "custom-order", "orderedValues": ["P1 - Urgente", "P2 - Alta", "P3 - Monitorar"] }
+                  },
+                  "displayName": "Faixa de Prioridade ML"
+                },
+                "y": {
+                  "fieldName": "measure(Taxa Real CRITICAL)",
+                  "scale": { "type": "quantitative" },
+                  "displayName": "Taxa Real CRITICAL (%)",
+                  "format": { "type": "number-percent", "decimalPlaces": { "type": "max", "places": 1 } }
+                },
+                "color": {
+                  "fieldName": "faixa_prioridade",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      { "value": "P1 - Urgente", "color": "#E15759" },
+                      { "value": "P2 - Alta", "color": "#F28E2C" },
+                      { "value": "P3 - Monitorar", "color": "#21918C" }
+                    ]
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Lift do Modelo: Taxa Real CRITICAL por Faixa",
+                "showDescription": true,
+                "description": "Separacao clara entre P1 (Urgente), P2 (Alta) e P3 (Monitorar)."
+              }
+            }
+          },
+          "position": { "x": 0, "y": 6, "width": 6, "height": 6 }
+        },
+        {
+          "widget": {
+            "name": "chart-ml-heatmap",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_ml_priorizacao",
+                  "fields": [
+                    { "name": "faixa_prioridade", "expression": "`faixa_prioridade`" },
+                    { "name": "severidade_fatia", "expression": "`severidade_fatia`" },
+                    { "name": "count(cve_id)", "expression": "COUNT(`cve_id`)" }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "heatmap",
+              "encodings": {
+                "x": {
+                  "fieldName": "severidade_fatia",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": { "by": "custom-order", "orderedValues": ["CRITICAL", "HIGH", "MEDIUM"] }
+                  },
+                  "displayName": "Severidade Real"
+                },
+                "y": {
+                  "fieldName": "faixa_prioridade",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": { "by": "custom-order", "orderedValues": ["P1 - Urgente", "P2 - Alta", "P3 - Monitorar"] }
+                  },
+                  "displayName": "Faixa ML"
+                },
+                "color": {
+                  "fieldName": "count(cve_id)",
+                  "displayName": "CVEs",
+                  "scale": {
+                    "type": "quantitative",
+                    "colorRamp": {
+                      "mode": "custom-sequential",
+                      "colors": { "start": "#E8F1F8", "end": "#003F5C" }
+                    }
+                  }
+                },
+                "label": { "show": true }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Matriz de Triagem: Faixa ML x Severidade Real",
+                "showDescription": true,
+                "description": "Contagem de vulnerabilidades por faixa prevista e severidade oficial."
+              }
+            }
+          },
+          "position": { "x": 6, "y": 6, "width": 6, "height": 6 }
+        },
+        {
+          "widget": {
+            "name": "table-ml-top-cves",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_ml_top50",
+                  "fields": [
+                    { "name": "cve_id", "expression": "`cve_id`" },
+                    { "name": "prob_critical", "expression": "`prob_critical`" },
+                    { "name": "faixa_prioridade", "expression": "`faixa_prioridade`" },
+                    { "name": "severidade_fatia", "expression": "`severidade_fatia`" },
+                    { "name": "eh_explorada_cisa_kev", "expression": "`eh_explorada_cisa_kev`" },
+                    { "name": "cwe_principal", "expression": "`cwe_principal`" },
+                    { "name": "conjunto_validacao", "expression": "`conjunto_validacao`" }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "cve_id",
+                    "displayName": "CVE ID",
+                    "link": { "templatedURL": "https://nvd.nist.gov/vuln/detail/{{@}}" }
+                  },
+                  {
+                    "fieldName": "prob_critical",
+                    "displayName": "Prob. CRITICAL",
+                    "format": { "type": "number-percent", "decimalPlaces": { "type": "max", "places": 1 } },
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": { "operand": { "type": "data-value", "value": "0.85" }, "operator": ">=" },
+                          "backgroundColor": { "hex": "#F8D7DA" }
+                        }
+                      ]
+                    }
+                  },
+                  { "fieldName": "faixa_prioridade", "displayName": "Faixa ML" },
+                  { "fieldName": "severidade_fatia", "displayName": "Severidade Real" },
+                  { "fieldName": "eh_explorada_cisa_kev", "displayName": "CISA KEV" },
+                  { "fieldName": "cwe_principal", "displayName": "CWE Principal" },
+                  { "fieldName": "conjunto_validacao", "displayName": "Conjunto" }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Top 50 CVEs com Maior Probabilidade de Risco Critico",
+                "showDescription": true,
+                "description": "Clique em qualquer CVE ID para abrir o boletim oficial na NVD/NIST."
+              }
+            }
+          },
+          "position": { "x": 0, "y": 12, "width": 12, "height": 7 }
+        }
+      ]
+    },
+    {
+      "name": "filters",
+      "displayName": "Filtros Globais",
+      "pageType": "PAGE_TYPE_GLOBAL_FILTERS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "filter-severidade-global",
+            "queries": [
+              {
+                "name": "q_mensal_sev",
+                "query": {
+                  "datasetName": "ds_mensal",
+                  "fields": [{ "name": "severidade_fatia", "expression": "`severidade_fatia`" }],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_ml_sev",
+                "query": {
+                  "datasetName": "ds_ml_priorizacao",
+                  "fields": [{ "name": "severidade_fatia", "expression": "`severidade_fatia`" }],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  { "fieldName": "severidade_fatia", "displayName": "Severidade", "queryName": "q_mensal_sev" },
+                  { "fieldName": "severidade_fatia", "displayName": "Severidade", "queryName": "q_ml_sev" }
+                ]
+              },
+              "frame": { "showTitle": true, "title": "Severidade CVSS (CRITICAL / HIGH / MEDIUM)" }
+            }
+          },
+          "position": { "x": 0, "y": 0, "width": 4, "height": 2 }
+        }
+      ]
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "canvasBackgroundColor": { "light": "#F7F9FC", "dark": "#141A21" },
+      "widgetBackgroundColor": { "light": "#FFFFFF", "dark": "#1C242E" },
+      "fontColor": { "light": "#11171C", "dark": "#E8ECF0" },
+      "selectionColor": { "light": "#003F5C", "dark": "#5ADBFF" },
+      "visualizationColors": [
+        "#003F5C",
+        "#E15759",
+        "#F28E2C",
+        "#4E79A7",
+        "#21918C",
+        "#594E90",
+        "#BC4C96"
+      ],
+      "widgetHeaderAlignment": "LEFT",
+      "widgetCornerRadius": 10
+    }
+  }
+}

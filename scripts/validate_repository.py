@@ -1,4 +1,5 @@
 """Validação estática de segurança, bundle DAB e estrutura do repositório."""
+import json
 from pathlib import Path
 import re
 import sys
@@ -112,10 +113,30 @@ def check_bundle_and_job_dag():
     return errors
 
 
+def check_dashboard_json():
+    errors = []
+    dash_file = ROOT / "dashboards" / "cyber_risk_dashboard.lvdash.json"
+    if not dash_file.exists():
+        return ["dashboards/cyber_risk_dashboard.lvdash.json não encontrado"]
+    try:
+        doc = json.loads(dash_file.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        return [f"JSON inválido no dashboard: {exc}"]
+
+    if not doc.get("datasets") or not doc.get("pages"):
+        errors.append("Dashboard deve declarar datasets e pages")
+    for ds in doc.get("datasets", []):
+        sql_text = "".join(ds.get("queryLines", []))
+        if "cyber_risk." in sql_text:
+            errors.append(f"Dataset {ds.get('name')} não deve fixar catálogo na query (use dataset_catalog/dataset_schema)")
+    return errors
+
+
 def main():
     errors = []
     errors.extend(check_no_secrets_or_personal_hosts())
     errors.extend(check_bundle_and_job_dag())
+    errors.extend(check_dashboard_json())
 
     if errors:
         print("Falhas na validação do repositório:")

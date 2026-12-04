@@ -27,6 +27,7 @@ flowchart TD
     SH --> SM
     SM --> G["gold_risco_cves"]
     G --> ML["ml_priorizacao_risco"]
+    ML --> D["cyber_risk_dashboard (AI/BI)"]
 ```
 
 ### Por que o DAG foi desenhado assim
