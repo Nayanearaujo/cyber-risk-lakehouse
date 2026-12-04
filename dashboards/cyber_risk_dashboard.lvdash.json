@@ -4,7 +4,7 @@
       "name": "ds_mensal",
       "displayName": "Evolução Mensal (Gold)",
       "queryLines": [
-        "SELECT mes, severidade_fatia, mes_parcial, total_cves,\n",
+        "SELECT mes, severidade_fatia, mes_parcial, status_maturidade_dado, total_cves,\n",
         "       CASE WHEN severidade_fatia = 'CRITICAL' THEN total_cves ELSE 0 END AS cves_critical,\n",
         "       cves_cisa_kev, score_medio, dias_medios_ate_revisao,\n",
         "       total_cves * dias_medios_ate_revisao AS dias_ponderados\n",
@@ -52,7 +52,7 @@
       "queryLines": [
         "WITH top10 AS (\n",
         "  SELECT cwe_principal, total_cves, cves_critical, cves_high, cves_medium,\n",
-        "         cves_cisa_kev, cves_rede_sem_auth,\n",
+        "         cves_cisa_kev, kev_ponto_cego_high_med, cves_rede_sem_auth,\n",
         "         CAST(pct_rede_sem_auth AS DOUBLE) / 100.0 AS pct_rede_sem_auth_ratio,\n",
         "         score_medio,\n",
         "         ROW_NUMBER() OVER (ORDER BY cves_critical DESC, total_cves DESC) AS pos\n",
@@ -60,7 +60,8 @@
         ")\n",
         "SELECT CONCAT(LPAD(CAST(pos AS STRING), 2, '0'), ' · ', cwe_principal) AS cwe_ranking,\n",
         "       cwe_principal, total_cves, cves_critical, cves_high, cves_medium,\n",
-        "       cves_cisa_kev, cves_rede_sem_auth, pct_rede_sem_auth_ratio, score_medio\n",
+        "       cves_cisa_kev, kev_ponto_cego_high_med, cves_rede_sem_auth,\n",
+        "       pct_rede_sem_auth_ratio, score_medio\n",
         "FROM top10\n",
         "WHERE pos <= 10\n",
         "ORDER BY pos"
@@ -71,7 +72,7 @@
       "displayName": "Priorização ML MLflow (Gold)",
       "queryLines": [
         "SELECT cve_id, severidade_fatia, mes_publicacao, conjunto_validacao,\n",
-        "       eh_explorada_cisa_kev, cwe_principal, prob_critical, faixa_prioridade,\n",
+        "       eh_explorada_cisa_kev, cwe_principal, vendor_principal, prob_critical, faixa_prioridade,\n",
         "       CASE WHEN severidade_fatia = 'CRITICAL' THEN 1 ELSE 0 END AS flag_critical,\n",
         "       CASE WHEN faixa_prioridade = 'P1 - Urgente' THEN 1 ELSE 0 END AS flag_p1,\n",
         "       CASE WHEN faixa_prioridade = 'P1 - Urgente' AND severidade_fatia = 'CRITICAL' THEN 1 ELSE 0 END AS flag_p1_critical,\n",
@@ -102,14 +103,187 @@
       ]
     },
     {
-      "name": "ds_ml_top50",
-      "displayName": "Top 50 CVEs Priorizadas (Gold ML)",
+      "name": "ds_ml_ganho_acumulado",
+      "displayName": "Curva de Ganho Acumulado ML (Gold)",
       "queryLines": [
+        "WITH ranked AS (\n",
+        "  SELECT conjunto_validacao, cve_id, prob_critical, severidade_fatia, eh_explorada_cisa_kev,\n",
+        "         NTILE(10) OVER (PARTITION BY conjunto_validacao ORDER BY prob_critical DESC, cve_id) AS decil,\n",
+        "         SUM(CASE WHEN severidade_fatia = 'CRITICAL' THEN 1 ELSE 0 END) OVER (PARTITION BY conjunto_validacao) AS tot_crit,\n",
+        "         SUM(CASE WHEN eh_explorada_cisa_kev THEN 1 ELSE 0 END) OVER (PARTITION BY conjunto_validacao) AS tot_kev\n",
+        "  FROM cves_priorizacao_risco\n",
+        "),\n",
+        "por_decil AS (\n",
+        "  SELECT conjunto_validacao, decil,\n",
+        "         SUM(CASE WHEN severidade_fatia = 'CRITICAL' THEN 1 ELSE 0 END) AS crit_decil,\n",
+        "         SUM(CASE WHEN eh_explorada_cisa_kev THEN 1 ELSE 0 END) AS kev_decil,\n",
+        "         MAX(tot_crit) AS tot_crit,\n",
+        "         MAX(tot_kev) AS tot_kev\n",
+        "  FROM ranked\n",
+        "  GROUP BY conjunto_validacao, decil\n",
+        "),\n",
+        "curva AS (\n",
+        "  SELECT conjunto_validacao, decil,\n",
+        "         CONCAT(LPAD(CAST(decil * 10 AS STRING), 3, '0'), '%') AS faixa_backlog,\n",
+        "         SUM(crit_decil) OVER (PARTITION BY conjunto_validacao ORDER BY decil) * 1.0 / NULLIF(tot_crit, 0) AS recall_crit,\n",
+        "         SUM(kev_decil) OVER (PARTITION BY conjunto_validacao ORDER BY decil) * 1.0 / NULLIF(tot_kev, 0) AS recall_kev,\n",
+        "         (decil * 10.0) / 100.0 AS baseline\n",
+        "  FROM por_decil\n",
+        ")\n",
+        "SELECT conjunto_validacao, faixa_backlog, '1. Recall CRITICAL (ML)' AS serie, recall_crit AS taxa_captura FROM curva\n",
+        "UNION ALL\n",
+        "SELECT conjunto_validacao, faixa_backlog, '2. Recall CISA KEV (ML)' AS serie, recall_kev AS taxa_captura FROM curva\n",
+        "UNION ALL\n",
+        "SELECT conjunto_validacao, faixa_backlog, '3. Baseline Aleatório' AS serie, baseline AS taxa_captura FROM curva\n",
+        "ORDER BY conjunto_validacao, faixa_backlog, serie"
+      ]
+    },
+    {
+      "name": "ds_ml_top50",
+      "displayName": "Top 50 CVEs Priorizadas por Conjunto (Gold ML)",
+      "queryLines": [
+        "WITH top_por_split AS (\n",
+        "  SELECT cve_id, prob_critical, faixa_prioridade, severidade_fatia,\n",
+        "         eh_explorada_cisa_kev, cwe_principal, vendor_principal,\n",
+        "         fatores_risco_top_tokens, conjunto_validacao, mes_publicacao,\n",
+        "         ROW_NUMBER() OVER (PARTITION BY conjunto_validacao ORDER BY prob_critical DESC, cve_id) AS pos\n",
+        "  FROM cves_priorizacao_risco\n",
+        ")\n",
         "SELECT cve_id, prob_critical, faixa_prioridade, severidade_fatia,\n",
-        "       eh_explorada_cisa_kev, cwe_principal, conjunto_validacao, mes_publicacao\n",
-        "FROM cves_priorizacao_risco\n",
-        "ORDER BY prob_critical DESC\n",
-        "LIMIT 50"
+        "       eh_explorada_cisa_kev, vendor_principal, cwe_principal,\n",
+        "       fatores_risco_top_tokens, conjunto_validacao, mes_publicacao\n",
+        "FROM top_por_split\n",
+        "WHERE pos <= 50\n",
+        "ORDER BY conjunto_validacao, pos"
+      ]
+    },
+    {
+      "name": "ds_vendors",
+      "displayName": "Top 15 Fornecedores CPE (Gold)",
+      "queryLines": [
+        "WITH top_v AS (\n",
+        "  SELECT vendor_principal, total_cves, cves_critical, cves_high, cves_medium,\n",
+        "         cves_cisa_kev, cves_exposicao_maxima,\n",
+        "         CAST(pct_rede_sem_auth AS DOUBLE) / 100.0 AS pct_rede_sem_auth_ratio,\n",
+        "         score_medio,\n",
+        "         ROW_NUMBER() OVER (ORDER BY cves_critical DESC, total_cves DESC) AS pos\n",
+        "  FROM cves_por_vendor\n",
+        "  WHERE vendor_principal != 'nao_informado'\n",
+        ")\n",
+        "SELECT CONCAT(LPAD(CAST(pos AS STRING), 2, '0'), ' · ', vendor_principal) AS vendor_ranking,\n",
+        "       vendor_principal, total_cves, cves_critical, cves_high, cves_medium,\n",
+        "       cves_cisa_kev, cves_exposicao_maxima, pct_rede_sem_auth_ratio, score_medio\n",
+        "FROM top_v\n",
+        "WHERE pos <= 15\n",
+        "ORDER BY pos"
+      ]
+    },
+    {
+      "name": "ds_kev_acao",
+      "displayName": "Fila Acionável CISA KEV (Gold)",
+      "queryLines": [
+        "SELECT cve_id, severidade_fatia,\n",
+        "       CASE WHEN eh_ponto_cego_high_med THEN 'Ponto cego (HIGH/MEDIUM)' ELSE 'CRITICAL' END AS tipo_alerta,\n",
+        "       CASE WHEN eh_ponto_cego_high_med THEN 1 ELSE 0 END AS flag_ponto_cego,\n",
+        "       CASE WHEN attack_vector = 'NETWORK' AND privileges_required = 'NONE' THEN 1 ELSE 0 END AS flag_remoto_sem_auth,\n",
+        "       cvss_score, cisa_exploit_add, publicado_em_data,\n",
+        "       vendor_principal, produto_principal, cwe_principal,\n",
+        "       attack_vector, privileges_required, vuln_status\n",
+        "FROM cves_cisa_kev_acao\n",
+        "ORDER BY cisa_exploit_add DESC, cvss_score DESC"
+      ],
+      "columns": [
+        {
+          "displayName": "Total CISA KEV",
+          "description": "Total de vulnerabilidades com exploração ativa confirmada",
+          "expression": "COUNT(`cve_id`)"
+        },
+        {
+          "displayName": "Ponto Cego HIGH/MEDIUM",
+          "description": "Falhas CISA KEV fora da faixa CRITICAL",
+          "expression": "SUM(`flag_ponto_cego`)"
+        },
+        {
+          "displayName": "KEV Remotas s/ Auth",
+          "description": "Falhas CISA KEV exploráveis pela rede sem autenticação",
+          "expression": "SUM(`flag_remoto_sem_auth`)"
+        }
+      ]
+    },
+    {
+      "name": "ds_observabilidade",
+      "displayName": "Observabilidade e Reconciliação (Gold)",
+      "queryLines": [
+        "SELECT ordem, camada, total_registros, cves_unicas, duplicados_retidos,\n",
+        "       CAST(taxa_retencao_pct AS DOUBLE) / 100.0 AS taxa_retencao_ratio,\n",
+        "       CAST(pct_cwe_especifico AS DOUBLE) / 100.0 AS pct_cwe_ratio,\n",
+        "       CAST(pct_cvss_avaliado AS DOUBLE) / 100.0 AS pct_cvss_ratio,\n",
+        "       CAST(pct_vendor_mapeado AS DOUBLE) / 100.0 AS pct_vendor_ratio,\n",
+        "       sla_medio_revisao_dias, ultima_atualizacao\n",
+        "FROM pipeline_observabilidade\n",
+        "ORDER BY ordem"
+      ],
+      "columns": [
+        {
+          "displayName": "Retenção Mínima",
+          "description": "Menor taxa de retenção de CVEs únicas entre Bronze, Silver e Gold",
+          "expression": "MIN(`taxa_retencao_ratio`)"
+        },
+        {
+          "displayName": "Cobertura CWE",
+          "description": "Percentual de CVEs com CWE técnico específico na Silver",
+          "expression": "MAX(`pct_cwe_ratio`)"
+        },
+        {
+          "displayName": "Cobertura Vendor CPE",
+          "description": "Percentual de CVEs com fornecedor extraído do CPE 2.3",
+          "expression": "MAX(`pct_vendor_ratio`)"
+        },
+        {
+          "displayName": "SLA Revisão NIST",
+          "description": "Média de dias entre publicação e última revisão na NVD",
+          "expression": "MAX(`sla_medio_revisao_dias`)"
+        }
+      ]
+    },
+    {
+      "name": "ds_dq_regras",
+      "displayName": "Auditoria Data Quality Silver (Gold)",
+      "queryLines": [
+        "SELECT regra, qtd_violacoes, acao FROM (\n",
+        "  SELECT '01 · Score ou Data inválida' AS regra, dq_score_ou_data AS qtd_violacoes, 'Marca flag' AS acao FROM pipeline_observabilidade WHERE ordem = 2\n",
+        "  UNION ALL\n",
+        "  SELECT '02 · Sem CVSS v3.1', dq_sem_cvss, 'Marca flag' FROM pipeline_observabilidade WHERE ordem = 2\n",
+        "  UNION ALL\n",
+        "  SELECT '03 · Apenas CVSS Secondary', dq_cvss_secundario, 'Marca flag' FROM pipeline_observabilidade WHERE ordem = 2\n",
+        "  UNION ALL\n",
+        "  SELECT '04 · CWE ausente/genérico', dq_cwe_generico, 'Normaliza' FROM pipeline_observabilidade WHERE ordem = 2\n",
+        "  UNION ALL\n",
+        "  SELECT '05 · Divulgação tardia (embargo)', dq_divulgacao_tardia, 'Flag informativa' FROM pipeline_observabilidade WHERE ordem = 2\n",
+        ") ORDER BY regra"
+      ]
+    },
+    {
+      "name": "ds_ml_drift",
+      "displayName": "Drift de Probabilidades ML (Gold)",
+      "queryLines": [
+        "WITH buckets AS (\n",
+        "  SELECT conjunto_validacao,\n",
+        "         CASE\n",
+        "           WHEN prob_critical < 0.2 THEN '01 · 0% a 20%'\n",
+        "           WHEN prob_critical < 0.4 THEN '02 · 20% a 40%'\n",
+        "           WHEN prob_critical < 0.6 THEN '03 · 40% a 60%'\n",
+        "           WHEN prob_critical < 0.8 THEN '04 · 60% a 80%'\n",
+        "           ELSE '05 · 80% a 100%'\n",
+        "         END AS faixa_prob,\n",
+        "         COUNT(*) AS qtd_cves\n",
+        "  FROM cves_priorizacao_risco\n",
+        "  GROUP BY 1, 2\n",
+        ")\n",
+        "SELECT conjunto_validacao, faixa_prob, qtd_cves,\n",
+        "       qtd_cves * 1.0 / SUM(qtd_cves) OVER (PARTITION BY conjunto_validacao) AS pct_do_conjunto\n",
+        "FROM buckets\n",
+        "ORDER BY faixa_prob, conjunto_validacao"
       ]
     }
   ],
@@ -127,7 +301,7 @@
               "lines": [
                 "# Cyber Risk Lakehouse: Panorama de Vulnerabilidades 2026 (NVD / NIST)\n",
                 "\n",
-                "**Resumo executivo:** 15.473 CVEs publicadas em 2026 (`CRITICAL`, `HIGH` e `MEDIUM`). Apenas **32,4%** das falhas têm exposição remota sem autenticação e sem interação, mas elas concentram **86,9% das CRITICAL** e **71,3% das 80 falhas exploradas ativamente (CISA KEV)**. Atenção ao ponto cego: **43,8% das CISA KEV** estão em `HIGH` ou `MEDIUM`. Dezembro está em andamento (`mes_parcial = true`)."
+                "**Resumo executivo:** 15.473 CVEs publicadas em 2026 (`CRITICAL`, `HIGH` e `MEDIUM`). Apenas **32,4%** têm exposição remota sem autenticação e sem interação, mas concentram **86,9% das CRITICAL** e **71,3% das 80 falhas exploradas ativamente (CISA KEV)**. **Ponto cego:** **43,8% das CISA KEV (35 falhas)** estão em `HIGH` ou `MEDIUM`. Atenção à latência: meses finais refletem a fila de pontuação CVSS da NIST (~101,6 dias) e dezembro parcial."
               ]
             }
           },
@@ -323,13 +497,21 @@
                     "label": { "value": "Pico: Março (2.375)" },
                     "color": { "value": "#E15759" }
                   }
+                },
+                {
+                  "type": "vertical-line",
+                  "encodings": {
+                    "x": { "dataValue": "2026-09-01T00:00:00.000", "dataType": "DATETIME" },
+                    "label": { "value": "Janela Fila CVSS NIST (~101,6d)" },
+                    "color": { "value": "#596877" }
+                  }
                 }
               ],
               "frame": {
                 "showTitle": true,
                 "title": "Evolução Mensal por Severidade (2026)",
                 "showDescription": true,
-                "description": "Pico em março (2.375 CVEs). Meses finais refletem fila de pontuação CVSS da NIST e dezembro parcial."
+                "description": "A queda a partir de Set/Out reflete a janela de fila CVSS da NIST (~101,6 dias) e dezembro parcial, não queda real de risco."
               }
             }
           },
@@ -380,7 +562,7 @@
                 "showTitle": true,
                 "title": "Exploração Ativa (CISA KEV) por Mês",
                 "showDescription": true,
-                "description": "Novembro atingiu o pico de 12 falhas exploradas no mundo real."
+                "description": "Mesmo sob fila de análise da NIST, novembro atingiu o pico anual de 12 falhas exploradas."
               }
             }
           },
@@ -436,7 +618,7 @@
                 "showTitle": true,
                 "title": "Exposição Operacional: Volume Total vs CRITICAL",
                 "showDescription": true,
-                "description": "Exposição máxima concentra 86,9% das falhas CRITICAL."
+                "description": "Exposição máxima (32,4% do volume) concentra 86,9% das falhas CRITICAL."
               }
             }
           },
@@ -486,7 +668,7 @@
                     "type": "quantitative",
                     "colorRamp": {
                       "mode": "custom-sequential",
-                      "colors": { "start": "#F6E8C3", "end": "#E15759" }
+                      "colors": { "start": "#FFF3E0", "end": "#E15759" }
                     }
                   }
                 },
@@ -496,7 +678,7 @@
                 "showTitle": true,
                 "title": "Matriz de Risco: Vetor de Ataque x Privilégio",
                 "showDescription": true,
-                "description": "Concentração em NETWORK + NONE (ataque remoto sem autenticação)."
+                "description": "Forte concentração no quadrante NETWORK + NONE (ataque remoto sem autenticação)."
               }
             }
           },
@@ -537,7 +719,7 @@
                 "showTitle": true,
                 "title": "Top 10 Fraquezas Técnicas (CWE) em CVEs CRITICAL",
                 "showDescription": true,
-                "description": "Ordenado do maior para o menor: CWE-74 (239), CWE-89 (162) e CWE-78 (94)."
+                "description": "Ordenado do maior para o menor: CWE-74 (239), CWE-89 (163) e CWE-78 (94)."
               }
             }
           },
@@ -556,6 +738,7 @@
                     { "name": "total_cves", "expression": "`total_cves`" },
                     { "name": "cves_critical", "expression": "`cves_critical`" },
                     { "name": "cves_cisa_kev", "expression": "`cves_cisa_kev`" },
+                    { "name": "kev_ponto_cego_high_med", "expression": "`kev_ponto_cego_high_med`" },
                     { "name": "pct_rede_sem_auth_ratio", "expression": "`pct_rede_sem_auth_ratio`" },
                     { "name": "score_medio", "expression": "`score_medio`" }
                   ],
@@ -585,6 +768,19 @@
                     }
                   },
                   {
+                    "fieldName": "kev_ponto_cego_high_med",
+                    "displayName": "Ponto Cego",
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": { "operand": { "type": "data-value", "value": "1" }, "operator": ">=" },
+                          "backgroundColor": { "hex": "#FFF3CD" }
+                        }
+                      ]
+                    }
+                  },
+                  {
                     "fieldName": "pct_rede_sem_auth_ratio",
                     "displayName": "% Remoto s/ Auth",
                     "format": { "type": "number-percent", "decimalPlaces": { "type": "max", "places": 1 } }
@@ -598,9 +794,9 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Detalhamento das Top 10 CWEs",
+                "title": "Detalhamento das Top 10 CWEs (KEV e Ponto Cego)",
                 "showDescription": true,
-                "description": "Destaque para CWEs com 3 ou mais falhas exploradas ativamente (CISA KEV)."
+                "description": "Destaque em coral para CWEs com 3+ falhas CISA KEV e em âmbar para ponto cego (KEV fora de CRITICAL)."
               }
             }
           },
@@ -619,9 +815,9 @@
             "name": "header-ml",
             "multilineTextboxSpec": {
               "lines": [
-                "# Triagem Preditiva de Risco Crítico (Baseline MLflow)\n",
+                "# Triagem Preditiva de Risco Crítico (Baseline MLflow + Explicabilidade)\n",
                 "\n",
-                "Modelo interpretável (`LogisticRegression` + TF-IDF + atributos estruturados) treinado **sem vazamento de variáveis CVSS** (validação temporal Jan-Set vs Out-Dez/2026: **ROC AUC = 0,8337**, **Recall = 70,7%**). Use o filtro ao lado para isolar apenas o conjunto out-of-time (`teste_out_dez`)."
+                "Modelo interpretável (`LogisticRegression` + TF-IDF + atributos estruturados) treinado **sem vazamento de variáveis CVSS** (validação temporal Jan-Set vs Out-Dez/2026: **ROC AUC = 0,8355**, **Recall = 70,7%**). Cada CVE traz seus **3 principais fatores de risco** calculados diretamente dos coeficientes do modelo."
               ]
             }
           },
@@ -640,6 +836,14 @@
                 }
               },
               {
+                "name": "q_ganho_conjunto",
+                "query": {
+                  "datasetName": "ds_ml_ganho_acumulado",
+                  "fields": [{ "name": "conjunto_validacao", "expression": "`conjunto_validacao`" }],
+                  "disaggregated": false
+                }
+              },
+              {
                 "name": "q_top50_conjunto",
                 "query": {
                   "datasetName": "ds_ml_top50",
@@ -650,10 +854,11 @@
             ],
             "spec": {
               "version": 2,
-              "widgetType": "filter-multi-select",
+              "widgetType": "filter-single-select",
               "encodings": {
                 "fields": [
                   { "fieldName": "conjunto_validacao", "displayName": "Conjunto", "queryName": "q_ml_conjunto" },
+                  { "fieldName": "conjunto_validacao", "displayName": "Conjunto", "queryName": "q_ganho_conjunto" },
                   { "fieldName": "conjunto_validacao", "displayName": "Conjunto", "queryName": "q_top50_conjunto" }
                 ]
               },
@@ -693,7 +898,7 @@
                 "showTitle": true,
                 "title": "Fila P1 - Urgente (prob >= 70%)",
                 "showDescription": true,
-                "description": "12% do volume no teste Out-Dez"
+                "description": "Apenas 12% do backlog no teste Out-Dez"
               }
             }
           },
@@ -726,7 +931,7 @@
                 "showTitle": true,
                 "title": "Densidade Real de CRITICAL em P1",
                 "showDescription": true,
-                "description": "4x acima da taxa média (9,4% no teste)"
+                "description": "4,0x acima da taxa média do teste (9,4%)"
               }
             }
           },
@@ -760,6 +965,61 @@
             }
           },
           "position": { "x": 8, "y": 3, "width": 4, "height": 3 }
+        },
+        {
+          "widget": {
+            "name": "chart-ml-cumulative-gains",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_ml_ganho_acumulado",
+                  "fields": [
+                    { "name": "faixa_backlog", "expression": "`faixa_backlog`" },
+                    { "name": "serie", "expression": "`serie`" },
+                    { "name": "taxa_captura", "expression": "`taxa_captura`" }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "faixa_backlog",
+                  "scale": { "type": "categorical", "sort": { "by": "alphabetical" } },
+                  "displayName": "% do Backlog Inspecionado (ordenado pelo ML)"
+                },
+                "y": {
+                  "fieldName": "taxa_captura",
+                  "scale": { "type": "quantitative" },
+                  "displayName": "Recall Acumulado (%)",
+                  "format": { "type": "number-percent", "decimalPlaces": { "type": "max", "places": 0 } }
+                },
+                "color": {
+                  "fieldName": "serie",
+                  "displayName": "Curva",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      { "value": "1. Recall CRITICAL (ML)", "color": "#E15759" },
+                      { "value": "2. Recall CISA KEV (ML)", "color": "#F28E2C" },
+                      { "value": "3. Baseline Aleatório", "color": "#9AA5B1" }
+                    ]
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Curva de Ganho Acumulado (Cumulative Gains por Decil)",
+                "showDescription": true,
+                "description": "No teste Out-Dez, inspecionar os top 10% do backlog captura 44,0% das CRITICAL (Lift 4,4x) e 35,0% das CISA KEV; top 20% captura 63,3% das CRITICAL e 50,0% das KEV."
+              }
+            }
+          },
+          "position": { "x": 0, "y": 6, "width": 7, "height": 6 }
         },
         {
           "widget": {
@@ -809,13 +1069,77 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Lift do Modelo: Taxa Real CRITICAL por Faixa",
+                "title": "Lift por Faixa de Triagem",
                 "showDescription": true,
-                "description": "Separação clara entre P1 (Urgente), P2 (Alta) e P3 (Monitorar)."
+                "description": "Separação monotônica entre P1 (37,7%), P2 (13,5%) e P3 (2,9%) no teste Out-Dez."
               }
             }
           },
-          "position": { "x": 0, "y": 6, "width": 6, "height": 6 }
+          "position": { "x": 7, "y": 6, "width": 5, "height": 6 }
+        },
+        {
+          "widget": {
+            "name": "table-ml-top-cves",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_ml_top50",
+                  "fields": [
+                    { "name": "cve_id", "expression": "`cve_id`" },
+                    { "name": "prob_critical", "expression": "`prob_critical`" },
+                    { "name": "faixa_prioridade", "expression": "`faixa_prioridade`" },
+                    { "name": "severidade_fatia", "expression": "`severidade_fatia`" },
+                    { "name": "eh_explorada_cisa_kev", "expression": "`eh_explorada_cisa_kev`" },
+                    { "name": "vendor_principal", "expression": "`vendor_principal`" },
+                    { "name": "cwe_principal", "expression": "`cwe_principal`" },
+                    { "name": "fatores_risco_top_tokens", "expression": "`fatores_risco_top_tokens`" }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "cve_id",
+                    "displayName": "CVE ID",
+                    "link": { "templatedURL": "https://nvd.nist.gov/vuln/detail/{{@}}" }
+                  },
+                  {
+                    "fieldName": "prob_critical",
+                    "displayName": "Prob. CRITICAL",
+                    "format": { "type": "number-percent", "decimalPlaces": { "type": "max", "places": 1 } },
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": { "operand": { "type": "data-value", "value": "0.85" }, "operator": ">=" },
+                          "backgroundColor": { "hex": "#F8D7DA" }
+                        }
+                      ]
+                    }
+                  },
+                  { "fieldName": "faixa_prioridade", "displayName": "Faixa ML" },
+                  { "fieldName": "severidade_fatia", "displayName": "Severidade Real" },
+                  { "fieldName": "eh_explorada_cisa_kev", "displayName": "CISA KEV" },
+                  { "fieldName": "vendor_principal", "displayName": "Fornecedor (CPE)" },
+                  { "fieldName": "cwe_principal", "displayName": "CWE" },
+                  { "fieldName": "fatores_risco_top_tokens", "displayName": "Fatores de Risco (Top Tokens)" }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Top 50 CVEs Priorizadas no Conjunto Selecionado (com Explicabilidade Local)",
+                "showDescription": true,
+                "description": "Clique no CVE ID para abrir o boletim oficial na NVD/NIST. Fatores de Risco mostram os 3 sinais de maior contribuição positiva no score."
+              }
+            }
+          },
+          "position": { "x": 0, "y": 12, "width": 12, "height": 7 }
         },
         {
           "widget": {
@@ -871,28 +1195,286 @@
                 "showTitle": true,
                 "title": "Matriz de Triagem: Faixa ML x Severidade Real",
                 "showDescription": true,
-                "description": "Contagem de vulnerabilidades por faixa prevista e severidade oficial."
+                "description": "Distribuição de volume por faixa prevista e severidade oficial da NVD."
               }
             }
           },
-          "position": { "x": 6, "y": 6, "width": 6, "height": 6 }
+          "position": { "x": 0, "y": 19, "width": 7, "height": 6 }
         },
         {
           "widget": {
-            "name": "table-ml-top-cves",
+            "name": "notes-ml-methodology",
+            "multilineTextboxSpec": {
+              "lines": [
+                "### Escopo Metodológico & Transparência Científica\n",
+                "\n",
+                "- **Prevenção de Data Leakage:** nenhum atributo CVSS (`cvss_score`, `attack_vector`, `privileges_required`, `impact_score`) entra nas features.\n",
+                "- **Faixas Operacionais:** `P1 - Urgente` (`prob >= 70%`), `P2 - Alta` (`45% a 70%`) e `P3 - Monitorar` (`< 45%`).\n",
+                "- **Limite para Produção Dia 0:** este baseline avalia separação supervisionada sobre CVEs já pontuadas em CVSS v3.1 usando o snapshot atual da Silver (onde CWE/CPEs podem ter sido enriquecidos após a publicação). Para triagem antes da análise da NIST, o próximo passo é incluir CVEs `Awaiting Analysis` e reconstruir features com snapshots históricos da publicação."
+              ]
+            }
+          },
+          "position": { "x": 7, "y": 19, "width": 5, "height": 6 }
+        }
+      ]
+    },
+    {
+      "name": "threat_hunting",
+      "displayName": "Operações e Threat Hunting",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "header-secops",
+            "multilineTextboxSpec": {
+              "lines": [
+                "# Operações SecOps & Threat Hunting (CISA KEV e Fornecedores CPE)\n",
+                "\n",
+                "Visão acionável para equipes de resposta a incidentes: combina a fila de **80 vulnerabilidades com exploração ativa confirmada (CISA KEV)**, o destaque do **ponto cego (`HIGH` e `MEDIUM`)** e a superfície de ataque extraída dos registros **CPE 2.3** (`95,6%` de cobertura na Silver)."
+              ]
+            }
+          },
+          "position": { "x": 0, "y": 0, "width": 8, "height": 3 }
+        },
+        {
+          "widget": {
+            "name": "filter-tipo-alerta-kev",
+            "queries": [
+              {
+                "name": "q_kev_tipo",
+                "query": {
+                  "datasetName": "ds_kev_acao",
+                  "fields": [{ "name": "tipo_alerta", "expression": "`tipo_alerta`" }],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  { "fieldName": "tipo_alerta", "displayName": "Tipo de Alerta", "queryName": "q_kev_tipo" }
+                ]
+              },
+              "frame": { "showTitle": true, "title": "Isolar Ponto Cego CISA KEV" }
+            }
+          },
+          "position": { "x": 8, "y": 0, "width": 4, "height": 3 }
+        },
+        {
+          "widget": {
+            "name": "kpi-secops-kev-total",
             "queries": [
               {
                 "name": "main_query",
                 "query": {
-                  "datasetName": "ds_ml_top50",
+                  "datasetName": "ds_kev_acao",
+                  "fields": [{ "name": "measure(Total CISA KEV)", "expression": "MEASURE(`Total CISA KEV`)" }],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": { "fieldName": "measure(Total CISA KEV)", "displayName": "Total CISA KEV" }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Falhas CISA KEV (Ação Imediata)",
+                "showDescription": true,
+                "description": "100% com fornecedor CPE mapeado"
+              }
+            }
+          },
+          "position": { "x": 0, "y": 3, "width": 4, "height": 3 }
+        },
+        {
+          "widget": {
+            "name": "kpi-secops-ponto-cego",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_kev_acao",
+                  "fields": [{ "name": "measure(Ponto Cego HIGH/MEDIUM)", "expression": "MEASURE(`Ponto Cego HIGH/MEDIUM`)" }],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": { "fieldName": "measure(Ponto Cego HIGH/MEDIUM)", "displayName": "Ponto Cego HIGH/MEDIUM" }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Ponto Cego (HIGH e MEDIUM em KEV)",
+                "showDescription": true,
+                "description": "43,8% das falhas exploradas não são CRITICAL"
+              }
+            }
+          },
+          "position": { "x": 4, "y": 3, "width": 4, "height": 3 }
+        },
+        {
+          "widget": {
+            "name": "kpi-secops-remoto",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_kev_acao",
+                  "fields": [{ "name": "measure(KEV Remotas s/ Auth)", "expression": "MEASURE(`KEV Remotas s/ Auth`)" }],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": { "fieldName": "measure(KEV Remotas s/ Auth)", "displayName": "KEV Remotas s/ Auth" }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "KEV Exploráveis pela Rede sem Login",
+                "showDescription": true,
+                "description": "attack_vector = NETWORK e privileges = NONE"
+              }
+            }
+          },
+          "position": { "x": 8, "y": 3, "width": 4, "height": 3 }
+        },
+        {
+          "widget": {
+            "name": "chart-top-vendors",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_vendors",
+                  "fields": [
+                    { "name": "vendor_ranking", "expression": "`vendor_ranking`" },
+                    { "name": "cves_critical", "expression": "`cves_critical`" }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "y": {
+                  "fieldName": "vendor_ranking",
+                  "scale": { "type": "categorical", "sort": { "by": "alphabetical" } },
+                  "displayName": "Fornecedor (CPE 2.3)"
+                },
+                "x": {
+                  "fieldName": "cves_critical",
+                  "scale": { "type": "quantitative" },
+                  "displayName": "CVEs CRITICAL"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Top 15 Fornecedores (CPE) por CVEs CRITICAL",
+                "showDescription": true,
+                "description": "IBM (97), Microsoft (76) e Mozilla (75) lideram em volume de vulnerabilidades CRITICAL em 2026."
+              }
+            }
+          },
+          "position": { "x": 0, "y": 6, "width": 6, "height": 7 }
+        },
+        {
+          "widget": {
+            "name": "table-top-vendors",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_vendors",
+                  "fields": [
+                    { "name": "vendor_principal", "expression": "`vendor_principal`" },
+                    { "name": "total_cves", "expression": "`total_cves`" },
+                    { "name": "cves_critical", "expression": "`cves_critical`" },
+                    { "name": "cves_exposicao_maxima", "expression": "`cves_exposicao_maxima`" },
+                    { "name": "cves_cisa_kev", "expression": "`cves_cisa_kev`" },
+                    { "name": "pct_rede_sem_auth_ratio", "expression": "`pct_rede_sem_auth_ratio`" },
+                    { "name": "score_medio", "expression": "`score_medio`" }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  { "fieldName": "vendor_principal", "displayName": "Fornecedor" },
+                  { "fieldName": "total_cves", "displayName": "Total" },
+                  { "fieldName": "cves_critical", "displayName": "CRITICAL" },
+                  { "fieldName": "cves_exposicao_maxima", "displayName": "Exp. Máx." },
+                  {
+                    "fieldName": "cves_cisa_kev",
+                    "displayName": "CISA KEV",
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": { "operand": { "type": "data-value", "value": "1" }, "operator": ">=" },
+                          "backgroundColor": { "hex": "#F8D7DA" }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "fieldName": "pct_rede_sem_auth_ratio",
+                    "displayName": "% Remoto s/ Auth",
+                    "format": { "type": "number-percent", "decimalPlaces": { "type": "max", "places": 1 } }
+                  },
+                  {
+                    "fieldName": "score_medio",
+                    "displayName": "CVSS Médio",
+                    "format": { "type": "number", "decimalPlaces": { "type": "exact", "places": 2 } }
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Superfície de Ataque por Fornecedor (Top 15 CPE)",
+                "showDescription": true,
+                "description": "Microsoft e Google concentram 4 falhas CISA KEV cada no Top 15; Mozilla soma 98,2% de exposição remota sem login."
+              }
+            }
+          },
+          "position": { "x": 6, "y": 6, "width": 6, "height": 7 }
+        },
+        {
+          "widget": {
+            "name": "table-cisa-kev-acao",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_kev_acao",
                   "fields": [
                     { "name": "cve_id", "expression": "`cve_id`" },
-                    { "name": "prob_critical", "expression": "`prob_critical`" },
-                    { "name": "faixa_prioridade", "expression": "`faixa_prioridade`" },
+                    { "name": "cisa_exploit_add", "expression": "`cisa_exploit_add`" },
+                    { "name": "tipo_alerta", "expression": "`tipo_alerta`" },
                     { "name": "severidade_fatia", "expression": "`severidade_fatia`" },
-                    { "name": "eh_explorada_cisa_kev", "expression": "`eh_explorada_cisa_kev`" },
+                    { "name": "cvss_score", "expression": "`cvss_score`" },
+                    { "name": "vendor_principal", "expression": "`vendor_principal`" },
+                    { "name": "produto_principal", "expression": "`produto_principal`" },
                     { "name": "cwe_principal", "expression": "`cwe_principal`" },
-                    { "name": "conjunto_validacao", "expression": "`conjunto_validacao`" }
+                    { "name": "attack_vector", "expression": "`attack_vector`" },
+                    { "name": "privileges_required", "expression": "`privileges_required`" }
                   ],
                   "disaggregated": true
                 }
@@ -908,36 +1490,345 @@
                     "displayName": "CVE ID",
                     "link": { "templatedURL": "https://nvd.nist.gov/vuln/detail/{{@}}" }
                   },
+                  { "fieldName": "cisa_exploit_add", "displayName": "Inclusão KEV" },
+                  { "fieldName": "tipo_alerta", "displayName": "Tipo de Alerta" },
+                  { "fieldName": "severidade_fatia", "displayName": "Severidade" },
                   {
-                    "fieldName": "prob_critical",
-                    "displayName": "Prob. CRITICAL",
-                    "format": { "type": "number-percent", "decimalPlaces": { "type": "max", "places": 1 } },
-                    "style": {
-                      "type": "basic",
-                      "rules": [
-                        {
-                          "condition": { "operand": { "type": "data-value", "value": "0.85" }, "operator": ">=" },
-                          "backgroundColor": { "hex": "#F8D7DA" }
-                        }
-                      ]
-                    }
+                    "fieldName": "cvss_score",
+                    "displayName": "CVSS",
+                    "format": { "type": "number", "decimalPlaces": { "type": "exact", "places": 1 } }
                   },
-                  { "fieldName": "faixa_prioridade", "displayName": "Faixa ML" },
-                  { "fieldName": "severidade_fatia", "displayName": "Severidade Real" },
-                  { "fieldName": "eh_explorada_cisa_kev", "displayName": "CISA KEV" },
-                  { "fieldName": "cwe_principal", "displayName": "CWE Principal" },
-                  { "fieldName": "conjunto_validacao", "displayName": "Conjunto" }
+                  { "fieldName": "vendor_principal", "displayName": "Fornecedor" },
+                  { "fieldName": "produto_principal", "displayName": "Produto" },
+                  { "fieldName": "cwe_principal", "displayName": "CWE" },
+                  { "fieldName": "attack_vector", "displayName": "Vetor" },
+                  { "fieldName": "privileges_required", "displayName": "Privilégio" }
                 ]
               },
               "frame": {
                 "showTitle": true,
-                "title": "Top 50 CVEs com Maior Probabilidade de Risco Crítico",
+                "title": "Fila Acionável CISA KEV: Todas as Falhas com Exploração Ativa em 2026",
                 "showDescription": true,
-                "description": "Clique em qualquer CVE ID para abrir o boletim oficial na NVD/NIST."
+                "description": "Ordenada da inclusão mais recente no catálogo CISA KEV para a mais antiga. Clique no CVE ID para abrir o boletim oficial na NVD."
               }
             }
           },
-          "position": { "x": 0, "y": 12, "width": 12, "height": 7 }
+          "position": { "x": 0, "y": 13, "width": 12, "height": 8 }
+        }
+      ]
+    },
+    {
+      "name": "observabilidade",
+      "displayName": "Data Quality e Observabilidade",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "header-obs",
+            "multilineTextboxSpec": {
+              "lines": [
+                "# Data Quality, Reconciliação de Camadas & Observabilidade do Pipeline\n",
+                "\n",
+                "Evidência contínua de confiabilidade do Lakehouse: **100,0% de retenção** entre Bronze (`Auto Loader`), Silver (`MERGE` idempotente + CDF) e Gold (4 marts reconciliados em 15.473 CVEs únicas), auditoria das 6 regras de Data Quality e monitoramento de **drift temporal** do modelo MLflow."
+              ]
+            }
+          },
+          "position": { "x": 0, "y": 0, "width": 12, "height": 3 }
+        },
+        {
+          "widget": {
+            "name": "kpi-obs-retencao",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_observabilidade",
+                  "fields": [{ "name": "measure(Retenção Mínima)", "expression": "MEASURE(`Retenção Mínima`)" }],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Retenção Mínima)",
+                  "displayName": "Retenção Bronze -> Gold",
+                  "format": { "type": "number-percent", "decimalPlaces": { "type": "max", "places": 1 } }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Retenção Bronze -> Gold",
+                "showDescription": true,
+                "description": "15.473 CVEs únicas em todas as camadas"
+              }
+            }
+          },
+          "position": { "x": 0, "y": 3, "width": 3, "height": 3 }
+        },
+        {
+          "widget": {
+            "name": "kpi-obs-cwe",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_observabilidade",
+                  "fields": [{ "name": "measure(Cobertura CWE)", "expression": "MEASURE(`Cobertura CWE`)" }],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Cobertura CWE)",
+                  "displayName": "Cobertura CWE Específico",
+                  "format": { "type": "number-percent", "decimalPlaces": { "type": "max", "places": 2 } }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Cobertura CWE Específico",
+                "showDescription": true,
+                "description": "Excluindo nulos e NVD-CWE-Other/noinfo"
+              }
+            }
+          },
+          "position": { "x": 3, "y": 3, "width": 3, "height": 3 }
+        },
+        {
+          "widget": {
+            "name": "kpi-obs-vendor",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_observabilidade",
+                  "fields": [{ "name": "measure(Cobertura Vendor CPE)", "expression": "MEASURE(`Cobertura Vendor CPE`)" }],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Cobertura Vendor CPE)",
+                  "displayName": "Cobertura Fornecedor CPE",
+                  "format": { "type": "number-percent", "decimalPlaces": { "type": "max", "places": 2 } }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Cobertura Fornecedor (CPE)",
+                "showDescription": true,
+                "description": "Extraído de configurations.nodes.cpeMatch"
+              }
+            }
+          },
+          "position": { "x": 6, "y": 3, "width": 3, "height": 3 }
+        },
+        {
+          "widget": {
+            "name": "kpi-obs-sla",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_observabilidade",
+                  "fields": [{ "name": "measure(SLA Revisão NIST)", "expression": "MEASURE(`SLA Revisão NIST`)" }],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(SLA Revisão NIST)",
+                  "displayName": "SLA Médio de Revisão",
+                  "format": { "type": "number-plain", "decimalPlaces": { "type": "max", "places": 1 } },
+                  "formatTemplate": "{{ @formatted }} dias"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "SLA Médio de Revisão (NIST)",
+                "showDescription": true,
+                "description": "Referência para janela de maturação da série"
+              }
+            }
+          },
+          "position": { "x": 9, "y": 3, "width": 3, "height": 3 }
+        },
+        {
+          "widget": {
+            "name": "table-funil-reconciliacao",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_observabilidade",
+                  "fields": [
+                    { "name": "camada", "expression": "`camada`" },
+                    { "name": "total_registros", "expression": "`total_registros`" },
+                    { "name": "cves_unicas", "expression": "`cves_unicas`" },
+                    { "name": "duplicados_retidos", "expression": "`duplicados_retidos`" },
+                    { "name": "taxa_retencao_ratio", "expression": "`taxa_retencao_ratio`" },
+                    { "name": "pct_cvss_ratio", "expression": "`pct_cvss_ratio`" },
+                    { "name": "pct_cwe_ratio", "expression": "`pct_cwe_ratio`" },
+                    { "name": "pct_vendor_ratio", "expression": "`pct_vendor_ratio`" },
+                    { "name": "ultima_atualizacao", "expression": "`ultima_atualizacao`" }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  { "fieldName": "camada", "displayName": "Camada do Lakehouse" },
+                  { "fieldName": "total_registros", "displayName": "Total de Registros" },
+                  { "fieldName": "cves_unicas", "displayName": "CVEs Únicas" },
+                  { "fieldName": "duplicados_retidos", "displayName": "Duplicados" },
+                  {
+                    "fieldName": "taxa_retencao_ratio",
+                    "displayName": "Retenção",
+                    "format": { "type": "number-percent", "decimalPlaces": { "type": "max", "places": 2 } }
+                  },
+                  {
+                    "fieldName": "pct_cvss_ratio",
+                    "displayName": "% CVSS v3.1",
+                    "format": { "type": "number-percent", "decimalPlaces": { "type": "max", "places": 1 } }
+                  },
+                  {
+                    "fieldName": "pct_cwe_ratio",
+                    "displayName": "% CWE Específico",
+                    "format": { "type": "number-percent", "decimalPlaces": { "type": "max", "places": 2 } }
+                  },
+                  {
+                    "fieldName": "pct_vendor_ratio",
+                    "displayName": "% Vendor CPE",
+                    "format": { "type": "number-percent", "decimalPlaces": { "type": "max", "places": 2 } }
+                  },
+                  { "fieldName": "ultima_atualizacao", "displayName": "Última Carga (UTC)" }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Funil de Reconciliação e Frescor (Bronze -> Silver -> Gold)",
+                "showDescription": true,
+                "description": "Contagem ponta a ponta sem perda de registros, com 0 duplicados retidos e frescor UTC de cada camada."
+              }
+            }
+          },
+          "position": { "x": 0, "y": 6, "width": 12, "height": 5 }
+        },
+        {
+          "widget": {
+            "name": "chart-dq-regras",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_dq_regras",
+                  "fields": [
+                    { "name": "regra", "expression": "`regra`" },
+                    { "name": "qtd_violacoes", "expression": "`qtd_violacoes`" }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "y": {
+                  "fieldName": "regra",
+                  "scale": { "type": "categorical", "sort": { "by": "alphabetical" } },
+                  "displayName": "Regra de Data Quality"
+                },
+                "x": {
+                  "fieldName": "qtd_violacoes",
+                  "scale": { "type": "quantitative" },
+                  "displayName": "CVEs Sinalizadas"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Auditoria das Regras de Data Quality (Silver)",
+                "showDescription": true,
+                "description": "Zero anomalias de score/data e zero CVSS ausente/secundário; 783 CWEs genéricos normalizados e 1.720 embargos preservados."
+              }
+            }
+          },
+          "position": { "x": 0, "y": 11, "width": 6, "height": 6 }
+        },
+        {
+          "widget": {
+            "name": "chart-ml-drift",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_ml_drift",
+                  "fields": [
+                    { "name": "faixa_prob", "expression": "`faixa_prob`" },
+                    { "name": "conjunto_validacao", "expression": "`conjunto_validacao`" },
+                    { "name": "pct_do_conjunto", "expression": "`pct_do_conjunto`" }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "mark": { "layout": "group" },
+              "encodings": {
+                "x": {
+                  "fieldName": "faixa_prob",
+                  "scale": { "type": "categorical", "sort": { "by": "alphabetical" } },
+                  "displayName": "Faixa de Probabilidade Prevista"
+                },
+                "y": {
+                  "fieldName": "pct_do_conjunto",
+                  "scale": { "type": "quantitative" },
+                  "displayName": "% das CVEs do Conjunto",
+                  "format": { "type": "number-percent", "decimalPlaces": { "type": "max", "places": 1 } }
+                },
+                "color": {
+                  "fieldName": "conjunto_validacao",
+                  "displayName": "Período",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      { "value": "treino_jan_set", "color": "#003F5C" },
+                      { "value": "teste_out_dez", "color": "#F28E2C" }
+                    ]
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Monitoramento de Drift do Modelo (Treino Jan-Set vs Teste Out-Dez)",
+                "showDescription": true,
+                "description": "A redução na cauda 80-100% em Out-Dez (5,8% vs 10,4%) acompanha a menor prevalência de CRITICAL na fila recente da NIST."
+              }
+            }
+          },
+          "position": { "x": 6, "y": 11, "width": 6, "height": 6 }
         }
       ]
     },
@@ -966,6 +1857,14 @@
                   "fields": [{ "name": "severidade_fatia", "expression": "`severidade_fatia`" }],
                   "disaggregated": false
                 }
+              },
+              {
+                "name": "q_kev_sev",
+                "query": {
+                  "datasetName": "ds_kev_acao",
+                  "fields": [{ "name": "severidade_fatia", "expression": "`severidade_fatia`" }],
+                  "disaggregated": false
+                }
               }
             ],
             "spec": {
@@ -974,7 +1873,8 @@
               "encodings": {
                 "fields": [
                   { "fieldName": "severidade_fatia", "displayName": "Severidade", "queryName": "q_mensal_sev" },
-                  { "fieldName": "severidade_fatia", "displayName": "Severidade", "queryName": "q_ml_sev" }
+                  { "fieldName": "severidade_fatia", "displayName": "Severidade", "queryName": "q_ml_sev" },
+                  { "fieldName": "severidade_fatia", "displayName": "Severidade", "queryName": "q_kev_sev" }
                 ]
               },
               "frame": { "showTitle": true, "title": "Severidade CVSS (CRITICAL / HIGH / MEDIUM)" }
