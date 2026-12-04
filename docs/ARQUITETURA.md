@@ -1,0 +1,50 @@
+# Arquitetura e decisões técnicas
+
+## Visão geral
+
+O `cyber-risk-lakehouse` extrai vulnerabilidades de software (CVEs) publicadas em 2026 na API pública NVD / NIST v2 e processa os dados no Databricks Free Edition seguindo a arquitetura medalhão no Unity Catalog (`cyber_risk`).
+
+Todo o fluxo é declarado como código via Databricks Asset Bundles (`databricks.yml` e `resources/cyber_risk_pipeline.job.yml`), com compute serverless em modo `STANDARD` e validação estática contínua no GitHub Actions.
+
+## Armazenamento e Unity Catalog
+
+| Objeto | Nome no Databricks | Responsabilidade |
+|---|---|---|
+| Catálogo | `cyber_risk` | Isolamento completo dos dados do projeto |
+| Schemas | `bronze`, `silver`, `gold` | Separação das camadas medalhão |
+| Volume Landing | `/Volumes/cyber_risk/bronze/landing/<severidade>/ano=2026/mes=MM.json` | Arquivos JSON mensais conferidos contra `totalResults` |
+| Volume Checkpoints | `/Volumes/cyber_risk/bronze/checkpoints/cves_<severidade>_raw` | Estado do Auto Loader e `_schema` isolados por fatia |
+| Secret Scope | `cyber-risk` (chave `nvd_api_key`) | Chave pessoal da API NVD lida somente por `dbutils.secrets.get` |
+
+## Grafo do Job (`pipeline_risco_cibernetico`)
+
+```mermaid
+flowchart TD
+    BC["bronze_critical"] --> SC["silver_critical"]
+    BH["bronze_high"] --> SH["silver_high"]
+    BM["bronze_medium"] --> SM["silver_medium"]
+    SC --> SH
+    SH --> SM
+    SM --> G["gold_risco_cves"]
+    G --> ML["ml_priorizacao_risco"]
+```
+
+### Por que o DAG foi desenhado assim
+
+- **Bronze em paralelo (`bronze_critical`, `bronze_high`, `bronze_medium`):** cada severidade escreve em sua própria pasta, checkpoint e tabela Delta (`cves_critical_raw`, `cves_high_raw`, `cves_medium_raw`), sem risco de colisão.
+- **Silver encadeada (`silver_critical` -> `silver_high` -> `silver_medium`):** as três fatias executam `MERGE INTO cyber_risk.silver.cves`. Rodar uma por vez evita `ConcurrentAppendException` no Delta Lake.
+- **Gold unificada (`gold_risco_cves`):** recria as três tabelas analíticas no mesmo passo e roda a conferência conjunta de soma contra a Silver.
+- **Extensão ML (`ml_priorizacao_risco`):** constrói a feature table sem vazamento de campos CVSS, treina o baseline temporal com MLflow e grava a tabela de priorização na Gold.
+
+## Precedência de parâmetros
+
+- **No nível do Job (`parameters`):** `ano = "2026"` e `extrair = "nao"`. Mudam entre execuções e valem para todas as tasks juntas. O padrão `extrair = "nao"` protege o Job contra chamadas repetidas e desnecessárias à API; para baixar novos meses ou outro ano, basta rodar `databricks bundle run pipeline_risco_cibernetico -p dev --params ano=2026,extrair=sim`.
+- **No nível da task (`base_parameters`):** `severidade` (`CRITICAL`, `HIGH`, `MEDIUM`). Nunca vai para o nível do Job, pois parâmetros do Job sobrescrevem `base_parameters`.
+- **No notebook (`dbutils.widgets`):** define os padrões para execução manual interativa.
+
+## Segurança e conformidade com os Termos da NIST
+
+- A chave da NVD fica exclusivamente no Databricks Secret Scope `cyber-risk` e nunca aparece em notebooks, YAML ou histórico do Git.
+- O script `scripts/validate_repository.py` (rodado no GitHub Actions a cada push) bloqueia qualquer UUID literal em código, além de impedir `host` ou `profile` fixos no `databricks.yml`.
+- A extração usa paginação completa (`resultsPerPage=2000`), pausa de 1,5 s entre requisições e retry com backoff para respeitar o limite da NIST (50 requisições / 30 s).
+- Aviso obrigatório dos Termos de Uso: *This product uses the NVD API but is not endorsed or certified by the NVD.*
