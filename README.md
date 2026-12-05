@@ -72,13 +72,27 @@ Execução completa `549474176318866` concluída com **SUCCESS** em todas as 8 t
 
 ## AI/BI Dashboard (Lakeview, versionado no DAB)
 
-O painel `Cyber Risk Lakehouse: Panorama 2026 (NVD & MLflow)` está versionado como código em [dashboards/cyber_risk_dashboard.lvdash.json](dashboards/cyber_risk_dashboard.lvdash.json) e implantado automaticamente pelo bundle em [resources/cyber_risk_dashboard.dashboard.yml](resources/cyber_risk_dashboard.dashboard.yml) usando lookup dinâmico do SQL Warehouse (`Serverless Starter Warehouse`):
+O painel `Cyber Risk Lakehouse: Panorama 2026 (NVD & MLflow)` está versionado como código em [dashboards/cyber_risk_dashboard.lvdash.json](dashboards/cyber_risk_dashboard.lvdash.json) e implantado automaticamente pelo bundle em [resources/cyber_risk_dashboard.dashboard.yml](resources/cyber_risk_dashboard.dashboard.yml) usando lookup dinâmico do SQL Warehouse (`Serverless Starter Warehouse`). Como o Databricks Free Edition restringe o link publicado ao workspace autenticado, abaixo estão as 4 páginas renderizadas do dashboard (além do filtro global de `Severidade CVSS`):
 
-- **Página 1 (Panorama Executivo 2026):** 4 KPIs exatos, evolução mensal por severidade com marcador da fila CVSS da NIST (~102 dias), gráfico de pizza da distribuição por severidade, gráfico de área mensal de CISA KEV, perfil de exposição operacional com rótulos numéricos, matriz de risco (`attack_vector` x `privileges_required`), Top 10 CWEs e tabela detalhada com destaque para CISA KEV e ponto cego.
-- **Página 2 (Priorização ML / MLflow):** filtro temporal (`teste_out_dez` vs `treino_jan_set`), 3 KPIs da fila `P1 - Urgente`, curva de ganho acumulado por decil (`10%` a `100%`), gráfico 100% empilhado do mix real de severidade por faixa ML, tabela clicável Top 50 com fornecedor CPE e **Fatores de Risco (Top Tokens)**, matriz de triagem e resumo metodológico.
-- **Página 3 (Operações e Threat Hunting):** filtro de ponto cego CISA KEV, 3 KPIs operacionais, Top 10 fornecedores CPE 2.3 em gráfico e tabela de superfície de ataque, gráfico de divisão CISA KEV (`CRITICAL` vs ponto cego) e fila acionável com todas as 80 falhas CISA KEV clicáveis para a NVD.
-- **Página 4 (Data Quality e Observabilidade):** 4 KPIs de retenção, cobertura CWE/CPE e SLA NIST, funil de reconciliação Bronze -> Silver -> Gold, auditoria das regras de Data Quality e monitoramento de **drift de probabilidades do modelo** (Jan-Set vs Out-Dez).
-- **Filtros globais:** severidade (`CRITICAL`, `HIGH`, `MEDIUM`) sincronizada entre as páginas.
+### Página 1: Panorama Executivo 2026
+4 KPIs anuais, evolução mensal por severidade com marcador da fila CVSS da NIST (~102 dias), gráfico de rosca da distribuição por severidade, gráfico de área mensal de CISA KEV, perfil de exposição operacional, matriz de risco (`attack_vector` x `privileges_required`), Top 10 CWEs e tabela detalhada.
+
+![Panorama Executivo 2026](docs/images/01_panorama_executivo.png)
+
+### Página 2: Priorização ML (MLflow)
+Filtro temporal (`teste_out_dez` vs `treino_jan_set`), 3 KPIs da fila `P1 - Urgente`, curva de ganho acumulado por decil (`10%` a `100%`), gráfico 100% empilhado do mix real de severidade por faixa ML, tabela clicável Top 50 com fornecedor CPE e **Fatores de Risco (Top Tokens)**, matriz de triagem e resumo metodológico.
+
+![Priorização ML (MLflow)](docs/images/02_priorizacao_ml.png)
+
+### Página 3: Operações e Threat Hunting
+Filtro de alerta CISA KEV, 3 KPIs operacionais, Top 10 fornecedores CPE 2.3 em gráfico e tabela de superfície de ataque, gráfico de rosca `CRITICAL` vs `Ponto cego` e fila acionável com todas as 80 falhas CISA KEV clicáveis para a NVD.
+
+![Operações e Threat Hunting](docs/images/03_threat_hunting.png)
+
+### Página 4: Data Quality e Observabilidade
+4 KPIs de retenção, cobertura CWE/CPE e SLA NIST, funil de reconciliação Bronze -> Silver -> Gold, auditoria das regras de Data Quality e monitoramento de **drift de probabilidades do modelo** (`1. Treino (Jan-Set)` vs `2. Teste (Out-Dez)`).
+
+![Data Quality e Observabilidade](docs/images/04_observabilidade.png)
 
 ## Estrutura do repositório
 
@@ -100,6 +114,7 @@ cyber-risk-lakehouse/
 ├── sql/
 │   └── 01_qualidade_e_reconciliacao.sql   # Consultas de auditoria ponta a ponta e curva de ganho acumulado
 ├── docs/
+│   ├── images/                            # Prints em alta resolução das 4 páginas do AI/BI Dashboard
 │   ├── ARQUITETURA.md                     # Decisões técnicas, DAG e segurança
 │   ├── DADOS.md                           # Contratos, regras de DQ e limitações
 │   └── VALIDACAO.md                       # Evidências numéricas da execução de 04/12/2026
