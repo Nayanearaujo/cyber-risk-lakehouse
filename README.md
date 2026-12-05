@@ -33,7 +33,7 @@ flowchart LR
     S --> G4["gold.cves_por_vendor & cves_cisa_kev_acao"]
     S --> G5["gold.pipeline_observabilidade"]
     S --> ML["gold.cves_features_ml -> MLflow -> gold.cves_priorizacao_risco"]
-    G1 --> DASH["AI/BI Dashboard (4 paginas)"]
+    G1 --> DASH["Dashboard Databricks (4 páginas)"]
     G2 --> DASH
     G3 --> DASH
     G4 --> DASH
@@ -79,7 +79,7 @@ Execução completa `549474176318866` concluída com **SUCCESS** em todas as 8 t
 - **Gold (6 tabelas + reconciliação):** `gold_risco_cves`
 - **ML / MLflow + explicabilidade:** `ml_priorizacao_risco`
 
-## AI/BI Dashboard (Lakeview, versionado no DAB)
+## Dashboard Databricks (versionado no DAB)
 
 O painel `Cyber Risk Lakehouse: Panorama 2026 (NVD & MLflow)` está versionado como código em [dashboards/cyber_risk_dashboard.lvdash.json](dashboards/cyber_risk_dashboard.lvdash.json) e implantado automaticamente pelo bundle em [resources/cyber_risk_dashboard.dashboard.yml](resources/cyber_risk_dashboard.dashboard.yml) usando lookup dinâmico do SQL Warehouse (`Serverless Starter Warehouse`). Como o Databricks Free Edition restringe o link publicado ao workspace autenticado, abaixo estão as 4 páginas renderizadas do dashboard (além do filtro global de `Severidade CVSS`):
 
@@ -109,7 +109,7 @@ Filtro de alerta CISA KEV, 3 KPIs operacionais, Top 10 fornecedores CPE 2.3 em g
 cyber-risk-lakehouse/
 ├── databricks.yml                         # Bundle DAB portável (sem host/profile fixo)
 ├── dashboards/
-│   └── cyber_risk_dashboard.lvdash.json   # AI/BI Dashboard de 4 páginas (Executivo, ML, SecOps e Observabilidade)
+│   └── cyber_risk_dashboard.lvdash.json   # Dashboard Databricks de 4 páginas (Executivo, ML, SecOps e Observabilidade)
 ├── resources/
 │   ├── cyber_risk_dashboard.dashboard.yml # Recurso DAB do dashboard (lookup dinâmico de warehouse)
 │   └── cyber_risk_pipeline.job.yml        # Job pipeline_risco_cibernetico (8 tasks, ano, extrair e backfill_contrato)
@@ -123,7 +123,7 @@ cyber-risk-lakehouse/
 ├── sql/
 │   └── 01_qualidade_e_reconciliacao.sql   # Consultas de auditoria ponta a ponta e curva de ganho acumulado
 ├── docs/
-│   ├── images/                            # Prints em alta resolução das 4 páginas do AI/BI Dashboard
+│   ├── images/                            # Prints em alta resolução das 4 páginas do Dashboard Databricks
 │   ├── ARQUITETURA.md                     # Decisões técnicas, DAG e segurança
 │   ├── DADOS.md                           # Contratos, regras de DQ e limitações
 │   └── VALIDACAO.md                       # Evidências numéricas da execução de 04/12/2026

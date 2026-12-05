@@ -1,3 +1,4 @@
-*.sql linguist-detectable=true linguist-language=SQL
-*.yml linguist-detectable=true
-*.yaml linguist-detectable=true
+*.sql linguist-detectable
+*.json linguist-detectable
+*.yml linguist-detectable
+*.yaml linguist-detectable
