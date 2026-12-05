@@ -3,10 +3,10 @@
 Manter a lógica de negócio determinística em módulo Python puro permite que os
 testes automatizados validem exatamente o mesmo código executado no Databricks.
 """
-from collections import defaultdict
 import hashlib
 import json
 import re
+from collections import defaultdict
 
 UUID_RE = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
@@ -109,7 +109,7 @@ def bayesian_target_encode(train_keys, train_y, apply_keys, smoothing=20.0):
 
     sums = defaultdict(float)
     counts = defaultdict(int)
-    for key, target in zip(train_keys, y_list):
+    for key, target in zip(train_keys, y_list, strict=True):
         k = "nao_informado" if key is None else str(key)
         sums[k] += target
         counts[k] += 1
@@ -128,7 +128,7 @@ def bayesian_target_encode(train_keys, train_y, apply_keys, smoothing=20.0):
 
 def precision_recall_at_k(y_true, y_score, k):
     """Avalia capacidade operacional do analista (top-K): Precision@K, Recall@K e Lift@K."""
-    pairs = sorted(zip(y_score, y_true), key=lambda item: item[0], reverse=True)
+    pairs = sorted(zip(y_score, y_true, strict=True), key=lambda item: item[0], reverse=True)
     n = len(pairs)
     if n == 0 or k <= 0:
         return {"k": 0, "precision_at_k": 0.0, "recall_at_k": 0.0, "lift_at_k": 0.0}

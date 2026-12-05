@@ -1,0 +1,4 @@
+[sqlfluff]
+dialect = databricks
+max_line_length = 140
+exclude_rules = LT05, AL01, AL02, LT02, LT09, ST06, CP02, RF04

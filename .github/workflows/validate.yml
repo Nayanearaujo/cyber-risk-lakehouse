@@ -13,9 +13,36 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
-      - run: python -m pip install -r requirements-dev.txt
-      - run: python scripts/validate_repository.py
-      - run: python -m unittest discover -s tests -v
+          python-version: "3.12"
+
+      - uses: databricks/setup-cli@main
+
+      - name: Instalar dependências de qualidade e testes
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Lint Python (ruff)
+        run: ruff check .
+
+      - name: Lint SQL Databricks (sqlfluff)
+        run: sqlfluff lint sql/ src/00_setup_unity_catalog.sql src/03_gold_risk_marts.sql
+
+      - name: Validação estática de segurança, DAB e dashboard
+        run: python scripts/validate_repository.py
+
+      - name: Validar schema oficial do DAB offline (databricks bundle schema)
+        run: |
+          databricks bundle schema > /tmp/dab-schema.json
+          python scripts/validate_repository.py --dab-schema /tmp/dab-schema.json
+
+      - name: Validar bundle ao vivo no workspace (quando secrets estiverem configurados)
+        if: ${{ secrets.DATABRICKS_HOST != '' && secrets.DATABRICKS_TOKEN != '' }}
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+        run: databricks bundle validate --strict -t dev
+
+      - name: Testes unitários sobre código compartilhado
+        run: python -m unittest discover -s tests -v

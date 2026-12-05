@@ -11,18 +11,18 @@ SELECT
     SUM(CASE WHEN totalResults = qtd_bronze THEN 1 ELSE 0 END) AS meses_ok,
     SUM(com_rescued) AS linhas_com_rescued
 FROM (
-    SELECT severidade, totalResults, size(vulnerabilities) AS qtd_bronze,
+    SELECT severidade, totalResults, SIZE(vulnerabilities) AS qtd_bronze,
            CASE WHEN _rescued_data IS NOT NULL THEN 1 ELSE 0 END AS com_rescued
     FROM cyber_risk.bronze.cves_critical_raw
     UNION ALL
-    SELECT severidade, totalResults, size(vulnerabilities) AS qtd_bronze,
+    SELECT severidade, totalResults, SIZE(vulnerabilities) AS qtd_bronze,
            CASE WHEN _rescued_data IS NOT NULL THEN 1 ELSE 0 END AS com_rescued
     FROM cyber_risk.bronze.cves_high_raw
     UNION ALL
-    SELECT severidade, totalResults, size(vulnerabilities) AS qtd_bronze,
+    SELECT severidade, totalResults, SIZE(vulnerabilities) AS qtd_bronze,
            CASE WHEN _rescued_data IS NOT NULL THEN 1 ELSE 0 END AS com_rescued
     FROM cyber_risk.bronze.cves_medium_raw
-)
+) AS bronze_unida
 GROUP BY severidade
 ORDER BY severidade;
 
@@ -58,19 +58,24 @@ WITH silver AS (
     FROM cyber_risk.silver.cves
     WHERE vuln_status NOT IN ('Rejected', 'Disputed')
 ),
+
 gold_mes AS (
     SELECT SUM(total_cves) AS total FROM cyber_risk.gold.cves_por_mes
 ),
+
 gold_cwe AS (
     SELECT SUM(total_cves) AS total FROM cyber_risk.gold.cves_por_cwe
 ),
+
 gold_vetor AS (
     SELECT SUM(total_cves) AS total, SUM(pct_do_total) AS soma_pct, COUNT(*) AS grupos
     FROM cyber_risk.gold.cves_por_vetor_ataque
 ),
+
 gold_vendor AS (
     SELECT SUM(total_cves) AS total FROM cyber_risk.gold.cves_por_vendor
 )
+
 SELECT
     s.total AS silver_validas,
     m.total AS gold_por_mes,
@@ -91,7 +96,18 @@ CROSS JOIN gold_vetor v
 CROSS JOIN gold_vendor vd;
 
 -- 5. Funil de observabilidade e retenção entre camadas (Bronze -> Silver -> Gold)
-SELECT *
+SELECT
+    ordem,
+    camada,
+    total_registros,
+    cves_unicas,
+    duplicados_retidos,
+    taxa_retencao_pct,
+    pct_cwe_especifico,
+    pct_cvss_avaliado,
+    pct_vendor_mapeado,
+    sla_medio_revisao_dias,
+    ultima_atualizacao
 FROM cyber_risk.gold.pipeline_observabilidade
 ORDER BY ordem;
 
@@ -108,6 +124,7 @@ WITH ranked AS (
     FROM cyber_risk.gold.cves_priorizacao_risco
     WHERE conjunto_validacao = 'teste_out_dez'
 ),
+
 por_decil AS (
     SELECT
         decil_risco,
@@ -121,6 +138,7 @@ por_decil AS (
     FROM ranked
     GROUP BY decil_risco
 )
+
 SELECT
     decil_risco,
     decil_risco * 10 AS pct_backlog_inspecionado,

@@ -1,0 +1,12 @@
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# Notebooks Databricks recebem spark, dbutils e display do runtime e executam células sequenciais
+"src/0*.py" = ["F821", "E402", "I001"]
+"tests/test_pipeline_rules.py" = ["E402"]

@@ -1,7 +1,7 @@
 """Testes unitários sobre o módulo compartilhado src/pipeline_rules.py e regras do pipeline."""
-from pathlib import Path
 import sys
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC_DIR = ROOT / "src"

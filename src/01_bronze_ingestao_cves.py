@@ -26,7 +26,7 @@
 import json
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 
 import requests
@@ -89,7 +89,7 @@ def get_nvd_request_config():
 # COMMAND ----------
 
 def month_window_utc(year, month, now_utc):
-    start = datetime(year, month, 1, tzinfo=timezone.utc)
+    start = datetime(year, month, 1, tzinfo=UTC)
     next_month = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
     end_of_month = next_month - timedelta(milliseconds=1)
     end = min(end_of_month, now_utc) if (year == now_utc.year and month == now_utc.month) else end_of_month
@@ -179,7 +179,7 @@ def _latest_month_file(year_dir, month):
 def extract_year_to_landing(severidade, year):
     folder, _ = SEVERIDADES[severidade]
     headers, delay_seconds = get_nvd_request_config()
-    now_utc = datetime.now(timezone.utc)
+    now_utc = datetime.now(UTC)
     if year > now_utc.year:
         raise ValueError(f"Ano {year} está no futuro em relação à data UTC atual ({now_utc.year}).")
 

@@ -110,6 +110,7 @@ WITH base AS (
     FROM cyber_risk.silver.cves
     WHERE vuln_status NOT IN ('Rejected', 'Disputed')
 ),
+
 agregado AS (
     SELECT
         attack_vector,
@@ -125,6 +126,7 @@ agregado AS (
     FROM base
     GROUP BY attack_vector, privileges_required, user_interaction, perfil_exposicao
 )
+
 SELECT
     attack_vector,
     privileges_required,
@@ -206,12 +208,13 @@ USING DELTA
 COMMENT 'Funil de reconciliação entre Bronze, Silver e Gold, métricas de Data Quality e frescor da última execução.'
 AS
 WITH bronze_union AS (
-    SELECT v.cve.id AS cve_id, _ingested_at FROM cyber_risk.bronze.cves_critical_raw LATERAL VIEW explode(vulnerabilities) t AS v
+    SELECT t.v.cve.id AS cve_id, b._ingested_at FROM cyber_risk.bronze.cves_critical_raw AS b LATERAL VIEW EXPLODE(b.vulnerabilities) t AS v
     UNION ALL
-    SELECT v.cve.id AS cve_id, _ingested_at FROM cyber_risk.bronze.cves_high_raw LATERAL VIEW explode(vulnerabilities) t AS v
+    SELECT t.v.cve.id AS cve_id, b._ingested_at FROM cyber_risk.bronze.cves_high_raw AS b LATERAL VIEW EXPLODE(b.vulnerabilities) t AS v
     UNION ALL
-    SELECT v.cve.id AS cve_id, _ingested_at FROM cyber_risk.bronze.cves_medium_raw LATERAL VIEW explode(vulnerabilities) t AS v
+    SELECT t.v.cve.id AS cve_id, b._ingested_at FROM cyber_risk.bronze.cves_medium_raw AS b LATERAL VIEW EXPLODE(b.vulnerabilities) t AS v
 ),
+
 camadas AS (
     SELECT 1 AS ordem, '1. Bronze (Raw NVD)' AS camada, COUNT(*) AS total_registros, COUNT(DISTINCT cve_id) AS cves_unicas, MAX(_ingested_at) AS ultima_atualizacao
     FROM bronze_union
@@ -222,12 +225,13 @@ camadas AS (
     SELECT 3 AS ordem, '3. Gold (Marts de Risco)' AS camada, SUM(total_cves) AS total_registros, SUM(total_cves) AS cves_unicas, CURRENT_TIMESTAMP() AS ultima_atualizacao
     FROM cyber_risk.gold.cves_por_mes
 ),
+
 dq_silver AS (
     SELECT
         COUNT(*) AS total_silver,
         ROUND(100.0 * COUNT_IF(NOT dq_cwe_generico) / COUNT(*), 2) AS pct_cwe_especifico,
         ROUND(100.0 * COUNT_IF(NOT dq_sem_cvss_v31) / COUNT(*), 2) AS pct_cvss_avaliado,
-        ROUND(100.0 * COUNT_IF(vendor_principal != 'nao_informado') / COUNT(*), 2) AS pct_vendor_mapeado,
+        ROUND(100.0 * COUNT_IF(vendor_principal <> 'nao_informado') / COUNT(*), 2) AS pct_vendor_mapeado,
         COUNT_IF(dq_anomalia_score_ou_data) AS dq_score_ou_data,
         COUNT_IF(dq_sem_cvss_v31) AS dq_sem_cvss,
         COUNT_IF(dq_apenas_cvss_secundario) AS dq_cvss_secundario,
@@ -236,6 +240,7 @@ dq_silver AS (
         ROUND(AVG(dias_ate_revisao), 1) AS sla_medio_revisao_dias
     FROM cyber_risk.silver.cves
 )
+
 SELECT
     c.ordem,
     c.camada,
@@ -269,19 +274,24 @@ WITH silver AS (
     FROM cyber_risk.silver.cves
     WHERE vuln_status NOT IN ('Rejected', 'Disputed')
 ),
+
 gold_mes AS (
     SELECT SUM(total_cves) AS total FROM cyber_risk.gold.cves_por_mes
 ),
+
 gold_cwe AS (
     SELECT SUM(total_cves) AS total FROM cyber_risk.gold.cves_por_cwe
 ),
+
 gold_vetor AS (
     SELECT SUM(total_cves) AS total, SUM(pct_do_total) AS soma_pct, COUNT(*) AS grupos
     FROM cyber_risk.gold.cves_por_vetor_ataque
 ),
+
 gold_vendor AS (
     SELECT SUM(total_cves) AS total FROM cyber_risk.gold.cves_por_vendor
 )
+
 SELECT
     s.total AS silver_validas,
     m.total AS gold_por_mes,

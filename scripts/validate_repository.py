@@ -1,13 +1,19 @@
 """Validação estática de segurança, bundle DAB e estrutura do repositório."""
+import argparse
 import json
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 
 try:
     import yaml
 except ImportError:
     yaml = None
+
+try:
+    import jsonschema
+except ImportError:
+    jsonschema = None
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -141,11 +147,48 @@ def check_dashboard_json():
     return errors
 
 
+def _normalize_re2_patterns(node):
+    """Traduz escapes RE2 (ex: \\p{...}) para expressão compatível com o módulo re do Python."""
+    if isinstance(node, dict):
+        cleaned = {}
+        for k, v in node.items():
+            if k == "pattern" and isinstance(v, str) and r"\p{" in v:
+                v = re.sub(r"\\p\{[^}]+\}", r"\\w", v)
+            cleaned[k] = _normalize_re2_patterns(v)
+        return cleaned
+    if isinstance(node, list):
+        return [_normalize_re2_patterns(item) for item in node]
+    return node
+
+
+def check_dab_official_schema(schema_path):
+    """Valida databricks.yml + resources/*.yml contra o schema oficial de `databricks bundle schema`."""
+    if yaml is None or jsonschema is None:
+        return ["PyYAML e jsonschema são obrigatórios para validar --dab-schema"]
+    schema = _normalize_re2_patterns(json.loads(Path(schema_path).read_text(encoding="utf-8-sig")))
+    merged = yaml.safe_load((ROOT / "databricks.yml").read_text(encoding="utf-8")) or {}
+    merged.setdefault("resources", {})
+    for res_file in sorted((ROOT / "resources").glob("*.yml")):
+        doc = yaml.safe_load(res_file.read_text(encoding="utf-8")) or {}
+        for kind, items in (doc.get("resources") or {}).items():
+            merged["resources"].setdefault(kind, {}).update(items)
+
+    validator = jsonschema.Draft202012Validator(schema)
+    schema_errors = sorted(validator.iter_errors(merged), key=lambda e: list(e.path))
+    return [f"DAB schema ({'.'.join(str(p) for p in err.path) or 'root'}): {err.message}" for err in schema_errors[:10]]
+
+
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dab-schema", help="Caminho para JSON gerado por `databricks bundle schema`")
+    args = parser.parse_args()
+
     errors = []
     errors.extend(check_no_secrets_or_personal_hosts())
     errors.extend(check_bundle_and_job_dag())
     errors.extend(check_dashboard_json())
+    if args.dab_schema:
+        errors.extend(check_dab_official_schema(args.dab_schema))
 
     if errors:
         print("Falhas na validação do repositório:")
@@ -153,7 +196,8 @@ def main():
             print(f" - {err}")
         sys.exit(1)
 
-    print("Validação estática OK: segurança, bundle DAB, DAG e notebooks conferidos.")
+    extra = " + schema oficial DAB" if args.dab_schema else ""
+    print(f"Validação estática OK: segurança, bundle DAB, DAG e notebooks conferidos{extra}.")
 
 
 if __name__ == "__main__":
