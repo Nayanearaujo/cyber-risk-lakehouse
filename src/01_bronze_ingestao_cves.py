@@ -23,24 +23,34 @@
 
 # COMMAND ----------
 
-import hashlib
 import json
-import re
+import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import requests
 
+# Garante import do módulo compartilhado src/pipeline_rules.py em execução no DAB ou notebook
+for _candidate in (Path.cwd(), Path.cwd() / "src"):
+    if (_candidate / "pipeline_rules.py").exists() and str(_candidate) not in sys.path:
+        sys.path.insert(0, str(_candidate))
+
+from pipeline_rules import (
+    canonical_vuln_hash,
+    extract_nvd_api_uuid,
+    resolve_snapshot_action,
+)
+
 API_URL = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 SECRET_SCOPE = "cyber-risk"
 SECRET_KEY = "nvd_api_key"
-UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
 LANDING_ROOT = Path("/Volumes/cyber_risk/bronze/landing")
 CHECKPOINT_ROOT = "/Volumes/cyber_risk/bronze/checkpoints"
 PAGE_SIZE = 2000
-REQUEST_DELAY_SECONDS = 1.5
+REQUEST_DELAY_WITH_KEY = 1.5
+REQUEST_DELAY_PUBLIC = 6.5
 
 SEVERIDADES = {
     "CRITICAL": ("critical", "cves_critical_raw"),
@@ -49,14 +59,19 @@ SEVERIDADES = {
 }
 
 
-def get_nvd_api_key():
-    raw_secret = dbutils.secrets.get(scope=SECRET_SCOPE, key=SECRET_KEY)
-    match = UUID_RE.search(raw_secret)
-    if not match:
-        raise ValueError(
-            f"Secret '{SECRET_KEY}' no scope '{SECRET_SCOPE}' não contém um UUID válido de 36 caracteres."
+def get_nvd_request_config():
+    """Lê a chave da NVD no Databricks Secrets; se o scope não existir, usa modo público mais lento."""
+    headers = {"User-Agent": "cyber-risk-lakehouse/1.0"}
+    try:
+        raw_secret = dbutils.secrets.get(scope=SECRET_SCOPE, key=SECRET_KEY)
+        headers["apiKey"] = extract_nvd_api_uuid(raw_secret)
+        return headers, REQUEST_DELAY_WITH_KEY
+    except Exception as exc:
+        print(
+            f"Aviso: secret '{SECRET_SCOPE}/{SECRET_KEY}' indisponível ({type(exc).__name__}). "
+            f"Usando modo público da API NVD (pausa de {REQUEST_DELAY_PUBLIC}s por chamada)."
         )
-    return match.group(0)
+        return headers, REQUEST_DELAY_PUBLIC
 
 
 # COMMAND ----------
@@ -99,7 +114,7 @@ def request_with_retry(session, params, headers, max_retries=4):
     raise RuntimeError("Limite de tentativas excedido ao consultar a API NVD.")
 
 
-def fetch_month(session, headers, severidade, year, month, now_utc):
+def fetch_month(session, headers, severidade, year, month, now_utc, delay_seconds):
     start_str, end_str = month_window_utc(year, month, now_utc)
     all_items = []
     start_index = 0
@@ -123,7 +138,7 @@ def fetch_month(session, headers, severidade, year, month, now_utc):
 
         if start_index >= total_results or not page_items:
             break
-        time.sleep(REQUEST_DELAY_SECONDS)
+        time.sleep(delay_seconds)
 
     if len(all_items) != total_results:
         raise ValueError(
@@ -156,11 +171,6 @@ def fetch_month(session, headers, severidade, year, month, now_utc):
 
 # COMMAND ----------
 
-def _canonical_vuln_hash(document):
-    encoded = json.dumps(document.get("vulnerabilities", []), sort_keys=True, ensure_ascii=False).encode("utf-8")
-    return hashlib.sha256(encoded).hexdigest()
-
-
 def _latest_month_file(year_dir, month):
     candidates = sorted(year_dir.glob(f"mes={month:02d}*.json"))
     return candidates[-1] if candidates else None
@@ -168,11 +178,7 @@ def _latest_month_file(year_dir, month):
 
 def extract_year_to_landing(severidade, year):
     folder, _ = SEVERIDADES[severidade]
-    api_key = get_nvd_api_key()
-    headers = {
-        "apiKey": api_key,
-        "User-Agent": "cyber-risk-lakehouse/1.0",
-    }
+    headers, delay_seconds = get_nvd_request_config()
     now_utc = datetime.now(timezone.utc)
     if year > now_utc.year:
         raise ValueError(f"Ano {year} está no futuro em relação à data UTC atual ({now_utc.year}).")
@@ -187,31 +193,31 @@ def extract_year_to_landing(severidade, year):
     with requests.Session() as session:
         for month in range(1, last_month + 1):
             period = f"{year}-{month:02d}"
-            base_path = year_dir / f"mes={month:02d}.json"
             try:
-                document, expected = fetch_month(session, headers, severidade, year, month, now_utc)
-                new_hash = _canonical_vuln_hash(document)
+                document, expected = fetch_month(
+                    session, headers, severidade, year, month, now_utc, delay_seconds
+                )
+                new_hash = canonical_vuln_hash(document)
                 latest_existing = _latest_month_file(year_dir, month) if year_dir.exists() else None
+                old_hash = (
+                    canonical_vuln_hash(json.loads(latest_existing.read_text(encoding="utf-8")))
+                    if latest_existing is not None
+                    else None
+                )
+                action, filename = resolve_snapshot_action(old_hash, new_hash, month, rev_tag)
 
-                if latest_existing is None:
+                if filename is not None:
                     year_dir.mkdir(parents=True, exist_ok=True)
-                    base_path.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+                    target_file = year_dir / filename
+                    target_file.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
                     novos_arquivos += 1
-                    acao = f"novo ({base_path.name})"
+                    acao = f"{action} ({filename})"
                 else:
-                    old_doc = json.loads(latest_existing.read_text(encoding="utf-8"))
-                    if _canonical_vuln_hash(old_doc) == new_hash:
-                        acao = f"sem alteração ({latest_existing.name})"
-                    else:
-                        # Arquivo imutável com timestamp para o Auto Loader ingerir revisões
-                        rev_path = year_dir / f"mes={month:02d}_rev={rev_tag}.json"
-                        rev_path.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
-                        novos_arquivos += 1
-                        acao = f"revisão salva ({rev_path.name})"
+                    acao = f"sem alteração ({latest_existing.name})"
 
                 total_ano += expected
                 print(f"{period} | {severidade:<8} | {expected:>5} CVEs | {acao}")
-                time.sleep(REQUEST_DELAY_SECONDS)
+                time.sleep(delay_seconds)
             except Exception as error:
                 failures.append(f"{period}: {error}")
 
@@ -294,6 +300,14 @@ print(f"severidade={SEVERIDADE} ano={ANO} extrair={EXTRAIR}")
 
 if EXTRAIR:
     extract_year_to_landing(SEVERIDADE, ANO)
+else:
+    folder, _ = SEVERIDADES[SEVERIDADE]
+    existing_files = list((LANDING_ROOT / folder).glob("ano=*/*.json")) if (LANDING_ROOT / folder).exists() else []
+    if not existing_files:
+        raise FileNotFoundError(
+            f"Nenhum arquivo JSON encontrado em {LANDING_ROOT / folder}. "
+            "Na primeira carga em um workspace novo, execute com --params ano=2026,extrair=sim."
+        )
 
 target_table = load_bronze(SEVERIDADE)
 

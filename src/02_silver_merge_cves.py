@@ -47,6 +47,11 @@
 # MAGIC   cwes_todos                STRING    COMMENT 'Lista de todos os códigos CWE distintos reportados na CVE, separados por vírgula.',
 # MAGIC   vendor_principal          STRING    COMMENT 'Fornecedor (vendor) extraído do primeiro CPE 2.3 afetado (ex: microsoft, apache, linux).',
 # MAGIC   produto_principal         STRING    COMMENT 'Produto extraído do primeiro CPE 2.3 afetado.',
+# MAGIC   vendor_cna_dia0           STRING    COMMENT 'Fornecedor informado pela CNA no campo affected (disponível em 100% das CVEs já no Dia 0).',
+# MAGIC   url_tem_github            BOOLEAN   COMMENT 'Sinal Dia 0: true se alguma URL bruta de referência aponta para GitHub.',
+# MAGIC   url_tem_exploit_poc       BOOLEAN   COMMENT 'Sinal Dia 0: true se alguma URL bruta de referência menciona exploit, PoC, packetstorm ou nuclei.',
+# MAGIC   url_tem_advisory          BOOLEAN   COMMENT 'Sinal Dia 0: true se alguma URL bruta de referência aponta para advisory, boletim de segurança ou CERT.',
+# MAGIC   defasagem_anos            INT       COMMENT 'Sinal Dia 0: diferença em anos entre o ano de publicação e o ano do cve_id (>= 0).',
 # MAGIC   eh_explorada_cisa_kev     BOOLEAN   COMMENT 'Indica se a CVE consta no catálogo CISA KEV (vulnerabilidade com exploração ativa conhecida).',
 # MAGIC   cisa_exploit_add          DATE      COMMENT 'Data de inclusão no catálogo CISA KEV, quando aplicável.',
 # MAGIC   qtd_referencias           INT       COMMENT 'Quantidade de links de referência técnicos associados à CVE.',
@@ -72,6 +77,11 @@ new_cols_ddl = [
     ("cwes_todos", "STRING COMMENT 'Lista de todos os códigos CWE distintos reportados na CVE, separados por vírgula.'"),
     ("vendor_principal", "STRING COMMENT 'Fornecedor (vendor) extraído do primeiro CPE 2.3 afetado.'"),
     ("produto_principal", "STRING COMMENT 'Produto extraído do primeiro CPE 2.3 afetado.'"),
+    ("vendor_cna_dia0", "STRING COMMENT 'Fornecedor informado pela CNA no campo affected (disponível no Dia 0).'"),
+    ("url_tem_github", "BOOLEAN COMMENT 'Sinal Dia 0: true se alguma URL bruta de referência aponta para GitHub.'"),
+    ("url_tem_exploit_poc", "BOOLEAN COMMENT 'Sinal Dia 0: true se alguma URL bruta de referência menciona exploit/PoC.'"),
+    ("url_tem_advisory", "BOOLEAN COMMENT 'Sinal Dia 0: true se alguma URL bruta de referência aponta para advisory/boletim.'"),
+    ("defasagem_anos", "INT COMMENT 'Sinal Dia 0: diferença em anos entre ano de publicação e ano do cve_id.'"),
     ("dq_sem_cvss_v31", "BOOLEAN COMMENT 'Flag de Data Quality: true se a CVE chegou sem nenhuma métrica CVSS v3.1.'"),
 ]
 missing_ddl = [f"{col} {ddl}" for col, ddl in new_cols_ddl if col not in existing_cols]
@@ -151,6 +161,27 @@ first_cpe_sql = (
 vendor_raw = F.lower(F.trim(F.expr(f"get(split({first_cpe_sql}, ':'), 3)")))
 produto_raw = F.lower(F.trim(F.expr(f"get(split({first_cpe_sql}, ':'), 4)")))
 
+vendor_cna_raw = F.lower(
+    F.trim(
+        F.expr(
+            "get(flatten(transform(v.cve.affected, "
+            "a -> coalesce(transform(a.affectedData, ad -> ad.vendor), cast(array() as array<string>)))), 0)"
+        )
+    )
+)
+url_tem_github = F.coalesce(
+    F.expr("exists(v.cve.references, r -> lower(r.url) rlike 'github\\\\.com|githubusercontent\\\\.com')"),
+    F.lit(False),
+)
+url_tem_exploit_poc = F.coalesce(
+    F.expr("exists(v.cve.references, r -> lower(r.url) rlike 'exploit-db|packetstorm|nuclei|metasploit|/poc|exploit|0day')"),
+    F.lit(False),
+)
+url_tem_advisory = F.coalesce(
+    F.expr("exists(v.cve.references, r -> lower(r.url) rlike 'advisory|advisories|security|bulletin|cert\\\\.|cisa\\\\.gov|huntr|wpscan|wordfence')"),
+    F.lit(False),
+)
+
 desc_en = F.expr(
     "coalesce(get(filter(v.cve.descriptions, d -> d.lang = 'en'), 0).value, get(v.cve.descriptions, 0).value)"
 )
@@ -192,6 +223,14 @@ normalizado = (
         cwes_todos_str.alias("cwes_todos"),
         F.coalesce(F.when(vendor_raw.isin("", "*"), F.lit(None)).otherwise(vendor_raw), F.lit("nao_informado")).alias("vendor_principal"),
         F.coalesce(F.when(produto_raw.isin("", "*"), F.lit(None)).otherwise(produto_raw), F.lit("nao_informado")).alias("produto_principal"),
+        F.coalesce(
+            F.when(vendor_cna_raw.isin("", "*", "n/a", "na", "unspecified", "unknown", "none", "-"), F.lit(None)).otherwise(vendor_cna_raw),
+            F.lit("nao_informado"),
+        ).alias("vendor_cna_dia0"),
+        url_tem_github.alias("url_tem_github"),
+        url_tem_exploit_poc.alias("url_tem_exploit_poc"),
+        url_tem_advisory.alias("url_tem_advisory"),
+        F.greatest(F.year(publicado_ts) - ano_cve, F.lit(0)).cast("int").alias("defasagem_anos"),
         F.col("v.cve.cisaExploitAdd").isNotNull().alias("eh_explorada_cisa_kev"),
         F.to_date(F.col("v.cve.cisaExploitAdd")).alias("cisa_exploit_add"),
         F.when(F.col("v.cve.references").isNull(), F.lit(0)).otherwise(F.size(F.col("v.cve.references"))).cast("int").alias("qtd_referencias"),
@@ -296,7 +335,7 @@ if int(dq_metrics["r1_chave_datas"]) > 0:
 def merge_cves(df, allow_backfill=False):
     df.createOrReplaceTempView("origem_cves")
     cond = (
-        "(s.atualizado_em > t.atualizado_em OR t.vendor_principal IS NULL)"
+        "(s.atualizado_em > t.atualizado_em OR t.vendor_principal IS NULL OR t.vendor_cna_dia0 IS NULL)"
         if allow_backfill
         else "s.atualizado_em > t.atualizado_em"
     )
