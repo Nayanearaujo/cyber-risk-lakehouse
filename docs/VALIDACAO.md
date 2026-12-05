@@ -2,9 +2,9 @@
 
 Execução completa no Databricks Free Edition sobre os dados de 2026 (janeiro a 04/12/2026).
 
-- **Job DAB:** `[dev nayane_oaraujo] pipeline_risco_cibernetico` (8 tasks, compute serverless `STANDARD`)
+- **Job DAB:** `pipeline_risco_cibernetico` (8 tasks, compute serverless `STANDARD`)
 - **Execução idempotente (2ª rodada):** `run_id = 477295603295175` (4 min 24 s, 0 linhas modificadas na Silver)
-- **Execução completa com evolução de contrato (CPE + multi-CWE + 6 Gold + explicabilidade ML):** `run_id = 549474176318866` (5 min 48 s, todas as 8 tasks `SUCCESS`) · [Ver run no Databricks](https://dbc-45143533-298c.cloud.databricks.com/jobs/40229019345506/runs/549474176318866?o=7474645586750804)
+- **Execução completa com evolução de contrato (CPE + multi-CWE + 6 Gold + explicabilidade ML):** `run_id = 549474176318866` (5 min 48 s, todas as 8 tasks `SUCCESS`)
 
 ## 1. Conferência Landing e Bronze contra a API NVD
 
@@ -33,7 +33,11 @@ Na segunda execução (via Job DAB com `extrair = nao`), as três tarefas Bronze
 | 9 | `MERGE` | Backfill controlado `HIGH` (`backfill_contrato = sim`) | 0 | 5.843 |
 | 10 | `MERGE` | Backfill controlado `MEDIUM` (`backfill_contrato = sim`) | 0 | 7.346 |
 
+**Nota sobre idempotência vs evolução de schema:** a comprovação de idempotência está nas **versões 4, 5 e 6**, onde o reprocessamento completo da base pelo Job DAB executou 3 `MERGE` com **0 linhas inseridas e 0 linhas atualizadas**. As **versões 8, 9 e 10** foram atualizações intencionais acionadas por `backfill_contrato = sim` logo após o `ADD COLUMNS` da versão 7 para preencher `vendor_principal`, `produto_principal`, `cwes_todos` e `dq_sem_cvss_v31` nas linhas já existentes. Em execuções normais (`backfill_contrato = nao`, padrão do Job), a cláusula de atualização permanece estritamente `s.atualizado_em > t.atualizado_em`.
+
 Total na Silver: **15.473 linhas**, **15.473 `cve_id` distintos** (0 chaves nulas, 0 duplicatas, 80 CVEs ativamente exploradas no CISA KEV, 94,94% com CWE específico, 95,55% com fornecedor CPE mapeado).
+
+**Regras de Data Quality com ocorrências reais na base de 2026:** das 6 regras implementadas na Silver, 4 são barreiras preventivas que registraram 0 violações (chave/datas válidas, score/ordem temporal, ausência de CVSS v3.1 e CVSS apenas Secondary), enquanto **2 regras detectaram comportamentos reais da API NVD**: **783 CVEs (5,06%)** sem CWE específico (`NVD-CWE-Other`/`noinfo`, normalizadas preservando a lista em `cwes_todos`) e **1.720 CVEs (11,12%)** com divulgação tardia (`ano_cve_id < 2026`, preservadas como embargo coordenado válido).
 
 ## 3. Conferência Gold contra a Silver (`pipeline_observabilidade`)
 

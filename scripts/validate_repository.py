@@ -50,6 +50,8 @@ def check_no_secrets_or_personal_hosts():
                 errors.append("databricks.yml não deve fixar host de workspace (use o perfil CLI)")
             if "profile:" in text:
                 errors.append("databricks.yml não deve fixar profile local (use -p <perfil>)")
+        if re.search(r"dbc-[0-9a-f]{8}-[0-9a-f]{4}", text):
+            errors.append(f"URL pessoal de workspace Databricks encontrada em {rel}")
     return errors
 
 
