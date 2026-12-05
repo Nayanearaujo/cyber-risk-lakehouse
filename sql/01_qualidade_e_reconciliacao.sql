@@ -1,5 +1,5 @@
 -- ============================================================================
--- Auditoria completa das camadas Bronze, Silver, Gold e ML (cyber_risk)
+-- Auditoria ponta a ponta das camadas Bronze, Silver, Gold e ML (cyber_risk)
 -- ============================================================================
 
 -- 1. Reconciliação da Bronze contra totalResults da API NVD

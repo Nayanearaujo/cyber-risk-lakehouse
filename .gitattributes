@@ -1,4 +1,4 @@
-*.sql linguist-detectable
-*.json linguist-detectable
-*.yml linguist-detectable
-*.yaml linguist-detectable
+*.sql linguist-detectable=true linguist-language=SQL
+*.yml linguist-detectable=true linguist-language=YAML
+*.yaml linguist-detectable=true linguist-language=YAML
+*.lvdash.json linguist-generated=true
