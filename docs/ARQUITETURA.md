@@ -40,7 +40,7 @@ flowchart TD
 
 ## Precedência de parâmetros
 
-- **No nível do Job (`parameters`):** `ano = "2026"`, `extrair = "nao"` e `backfill_contrato = "nao"`. Mudam entre execuções e valem para todas as tasks juntas. O padrão `extrair = "nao"` protege o Job contra chamadas repetidas e desnecessárias à API; para baixar novos meses ou outro ano, basta rodar `databricks bundle run pipeline_risco_cibernetico -p dev --params ano=2026,extrair=sim`. Quando o contrato Silver evolui com colunas novas, `backfill_contrato = "sim"` permite o preenchimento controlado uma única vez sem abrir mão da idempotência em execuções normais.
+- **No nível do Job (`parameters`):** `ano = "2026"`, `extrair = "nao"`, `backfill_contrato = "nao"` e `rodar_ml = "sim"`. Mudam entre execuções e valem para todas as tasks juntas. O padrão `extrair = "nao"` protege o Job contra chamadas repetidas e desnecessárias à API; para baixar novos meses ou outro ano, basta rodar `databricks bundle run pipeline_risco_cibernetico -p dev --params ano=2026,extrair=sim`. Quando o contrato Silver evolui com colunas novas, `backfill_contrato = "sim"` permite o preenchimento controlado uma única vez sem abrir mão da idempotência em execuções normais. Para rodar apenas o núcleo medalhão (Bronze, Silver e Gold) sem a extensão de ML, basta passar `--params rodar_ml=nao`.
 - **No nível da task (`base_parameters`):** `severidade` (`CRITICAL`, `HIGH`, `MEDIUM`). Nunca vai para o nível do Job, pois parâmetros do Job sobrescrevem `base_parameters`.
 - **No notebook (`dbutils.widgets`):** define os padrões para execução manual interativa.
 

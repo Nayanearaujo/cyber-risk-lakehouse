@@ -13,6 +13,8 @@ resources:
           default: "nao"
         - name: backfill_contrato
           default: "nao"
+        - name: rodar_ml
+          default: "sim"
 
       tasks:
         - task_key: bronze_critical

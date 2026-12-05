@@ -24,6 +24,11 @@ from pathlib import Path
 
 from pyspark.sql import functions as F
 
+dbutils.widgets.dropdown("rodar_ml", "sim", ["sim", "nao"])
+if dbutils.widgets.get("rodar_ml").strip().lower() != "sim":
+    print("Extensão de ML ignorada por parâmetro (rodar_ml=nao). Núcleo Bronze/Silver/Gold concluído.")
+    dbutils.notebook.exit("ML ignorado (rodar_ml=nao)")
+
 for _candidate in (Path.cwd(), Path.cwd() / "src"):
     if (_candidate / "pipeline_rules.py").exists() and str(_candidate) not in sys.path:
         sys.path.insert(0, str(_candidate))

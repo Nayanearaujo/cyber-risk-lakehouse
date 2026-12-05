@@ -1024,7 +1024,7 @@
                 "showTitle": true,
                 "title": "CISA KEV Capturadas em P1",
                 "showDescription": true,
-                "description": "60% das falhas ativas do trimestre na 1ª fila"
+                "description": "12 de 20 falhas ativas do trimestre (60%) na 1ª fila"
               }
             }
           },
@@ -1085,7 +1085,7 @@
                 "showTitle": true,
                 "title": "Curva de Ganho Acumulado (Cumulative Gains por Decil)",
                 "showDescription": true,
-                "description": "Top 10% captura 45,3% das CRITICAL (Lift 4,5x) e 50,0% das KEV; Precision@50 = 54,0%."
+                "description": "Top 10% captura 45,3% das CRITICAL (Lift 4,5x) e 10 de 20 KEV (50%); Precision@50 = 54,0%."
               }
             }
           },
@@ -1322,7 +1322,7 @@
                 "showTitle": true,
                 "title": "Estudo de Ablação (Teste Out-Dez): Prova de Ganho no Dia 0",
                 "showDescription": true,
-                "description": "O modelo Dia 0 (PR AUC 0,3841 = 4,07x prevalência) supera até o cenário com CPE pós-análise."
+                "description": "Desempenho do modelo Dia 0 (PR AUC 0,3841 = 4,07x) equivalente ao cenário com CPE pós-análise, sem fila NIST."
               }
             }
           },

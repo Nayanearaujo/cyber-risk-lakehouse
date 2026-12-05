@@ -68,7 +68,7 @@ Detalhes completos em [docs/ARQUITETURA.md](docs/ARQUITETURA.md), [docs/DADOS.md
 - **Olhar só para `CRITICAL` gera ponto cego:** 35 das 80 vulnerabilidades ativamente exploradas (CISA KEV) têm severidade `HIGH` (26) ou `MEDIUM` (9).
 - **Fraquezas técnicas e fornecedores de maior impacto:** `CWE-74` (Injection, 239 `CRITICAL`, média 9,00), `CWE-89` (SQL Injection, 163 `CRITICAL`) e `CWE-78` (OS Command Injection, 94 `CRITICAL`, 5 CISA KEV) lideram em severidade; nos registros CPE 2.3, `ibm` (97), `microsoft` (76, 4 KEV) e `mozilla` (75, 98,2% remoto sem login) lideram em `CRITICAL`.
 - **Regras de Data Quality nascidas do dado real (6 regras):** 1.720 CVEs (11,1%) publicadas em 2026 possuem ID de ano anterior (embargo coordenado válido, preservadas com `dq_divulgacao_tardia = true`), e 783 (5,1%) não tinham nenhum CWE específico no array (`NVD-CWE-Other`/`noinfo`), normalizadas sem perda de linha.
-- **Modelo calibrado de priorização no Dia 0 (MLflow + Unity Catalog):** auditado empiricamente contra CVEs `Awaiting Analysis`/`Received` (usando apenas sinais disponíveis na publicação: descrição, CNA, `vendor_cna_dia0` via `affected`, CWE, URLs brutas e `defasagem_anos`; excluindo CVSS, CPE e tags pós-análise da NIST). Com Bayesian Target Encoding out-of-fold, calibração sigmoide e registro no Unity Catalog (`cyber_risk.gold.modelo_triagem_cve_dia0`), atingiu **`ROC AUC = 0,8467`** (IC 95%: `[0,8126 ; 0,8754]`), **`PR AUC = 0,3841` (4,07x a prevalência de 9,4%)**, **`Precision@50 = 54,0%`** e **`Brier Score = 0,0741`**, superando inclusive o modelo de referência com CPE pós-análise (`0,8455 / 0,3818`). No Top 10% do backlog (159 CVEs), captura **45,3% das `CRITICAL`** e **50,0% das CISA KEV**; na fila calibrada **`P1 - Urgente` (`prob >= 30%`)**, captura **60% das CISA KEV** do trimestre com explicabilidade linha a linha (`fatores_risco_top_tokens`).
+- **Modelo calibrado de priorização no Dia 0 (MLflow + Unity Catalog):** auditado empiricamente contra CVEs `Awaiting Analysis`/`Received` (usando apenas sinais disponíveis na publicação: descrição, CNA, `vendor_cna_dia0` via `affected`, CWE, URLs brutas e `defasagem_anos`; excluindo CVSS, CPE e tags pós-análise da NIST). Com Bayesian Target Encoding out-of-fold, calibração sigmoide e registro no Unity Catalog (`cyber_risk.gold.modelo_triagem_cve_dia0`), atingiu **`ROC AUC = 0,8467`** (IC 95%: `[0,8126 ; 0,8754]`), **`PR AUC = 0,3841` (4,07x a prevalência de 9,4%)**, **`Precision@50 = 54,0%`** e **`Brier Score = 0,0741`**, resultado estatisticamente equivalente ao modelo de referência com CPE pós-análise (`0,8455` / `0,3818`, diferença dentro do IC 95%), sem depender da fila da NIST. No Top 10% do backlog (159 CVEs), captura **45,3% das `CRITICAL`** e **10 de 20 CISA KEV (50,0%)**; na fila calibrada **`P1 - Urgente` (`prob >= 30%`, definida como ~2x a prevalência do treino de 15,4%)**, captura **12 de 20 CISA KEV (60,0%)** do trimestre com explicabilidade linha a linha (`fatores_risco_top_tokens`).
 
 ## Job DAB validado (8 tasks em serverless)
 
@@ -161,6 +161,9 @@ cyber-risk-lakehouse/
 
    # Reprocessamento idempotente usando os arquivos já salvos na Landing
    databricks bundle run pipeline_risco_cibernetico -p dev
+
+   # Opcional: executar apenas o núcleo Bronze -> Silver -> Gold (pulando a extensão de ML)
+   databricks bundle run pipeline_risco_cibernetico -p dev --params rodar_ml=nao
    ```
 6. Validação local (segurança e testes unitários):
    ```bash

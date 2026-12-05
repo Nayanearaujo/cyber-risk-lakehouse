@@ -117,15 +117,22 @@ Um terço da base (32,4%) concentra **86,9% das vulnerabilidades críticas** e *
 | **4. Completo Dia 0 (Calibrado - Produção)** | **0,8467** | **0,3841** | **4,07x** | **54,0%** | **42,8%** | **45,3%** | **50,0%** | **0,0741** |
 | 5. Completo + CPE Pós-Análise (Referência) | 0,8455 | 0,3818 | 4,05x | 52,0% | 43,4% | 46,0% | 45,0% | 0,0743 |
 
-O modelo **estritamente Dia 0** superou o modelo de referência com CPE pós-análise em `ROC AUC`, `PR AUC`, `Precision@50`, `KEV@10%` e `Brier Score`, comprovando valor operacional sem aguardar a fila média de ~101,6 dias da NIST.
+O modelo **estritamente Dia 0** alcançou desempenho estatisticamente equivalente ao modelo de referência com CPE pós-análise (`ROC AUC 0,8467` vs `0,8455` e `PR AUC 0,3841` vs `0,3818`, diferença dentro do IC 95% de `[0,8126 ; 0,8754]`), mostrando que a triagem inicial não depende da fila média de ~101,6 dias da NIST para gerar ordenação útil.
 
 ### Calibração e faixas operacionais no teste (`Out-Dez/2026`)
 
-| Faixa calibrada | Total CVEs | Reais `CRITICAL` | Taxa real `CRITICAL` | CISA KEV |
+**Critério dos limiares (definidos exclusivamente no treino Jan-Set, sem ajuste no teste):** a prevalência de `CRITICAL` no treino é `15,4%`. Os cortes foram fixados como múltiplos dessa taxa base para controlar o tamanho da fila operacional:
+- **`P1 - Urgente` (`prob >= 30%`):** aproximadamente **2x a prevalência do treino**, isolando cerca de 17% a 20% do backlog (`20,3%` no treino e `16,7%` no teste Out-Dez).
+- **`P2 - Alta` (`12% <= prob < 30%`):** faixa intermediária próxima à taxa base do treino (`~0,8x` a `2x`).
+- **`P3 - Monitorar` (`prob < 12%`):** abaixo da prevalência do treino, mantendo a maior parte do backlog (`61,5%` no teste) fora da triagem urgente.
+
+| Faixa calibrada | Total CVEs | Reais `CRITICAL` | Taxa real `CRITICAL` | CISA KEV (sobre 20 no teste) |
 |---|---:|---:|---:|---:|
-| `P1 - Urgente` (`prob >= 30%`) | 265 | 84 | **31,7%** | **12 (60%)** |
-| `P2 - Alta` (`12% a 30%`) | 347 | 41 | 11,8% | 4 |
-| `P3 - Monitorar` (`< 12%`) | 979 | 25 | 2,6% | 4 |
+| `P1 - Urgente` (`prob >= 30%`) | 265 | 84 | **31,7%** | **12 de 20 (60,0%)** |
+| `P2 - Alta` (`12% a 30%`) | 347 | 41 | 11,8% | 4 de 20 (20,0%) |
+| `P3 - Monitorar` (`< 12%`) | 979 | 25 | 2,6% | 4 de 20 (20,0%) |
+
+*(No Top 10% do backlog, 159 CVEs, o modelo concentra **10 de 20 CISA KEV = 50,0%**; por se tratar de apenas 20 casos positivos no trimestre, o indicador KEV é usado como validação operacional complementar, nunca como alvo de treino.)*
 
 Curva de calibração (`cyber_risk.gold.ml_calibracao`): `0-5%` (previsto 2,4% vs real 0,7%), `5-12%` (8,2% vs 5,2%), `12-25%` (17,8% vs 9,9%), `25-45%` (33,9% vs 19,3%) e `45-100%` (57,0% vs 48,3%).
 
