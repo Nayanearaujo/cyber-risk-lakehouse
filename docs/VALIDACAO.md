@@ -5,7 +5,13 @@ Execução completa no Databricks Free Edition sobre os dados de 2026 (janeiro a
 - **Job DAB:** `pipeline_risco_cibernetico` (8 tasks, compute serverless `STANDARD`)
 - **Execução idempotente inicial (2ª rodada):** `run_id = 477295603295175` (4 min 24 s, 0 linhas modificadas na Silver)
 - **Execução com evolução de contrato Dia 0 + ML calibrado:** `run_id = 624739032543459` (7 min 43 s, todas as 8 tasks `SUCCESS`)
-- **Execução idempotente final (parâmetros padrão `extrair=nao, backfill_contrato=nao`):** `run_id = 990590794944275` (6 min 36 s, todas as 8 tasks `SUCCESS`, 0 linhas modificadas na Silver)
+- **Execução idempotente final (parâmetros padrão `extrair=nao, backfill_contrato=nao`):** `run_id = 990590794944275` (`6 min 21 s`, todas as 8 tasks `Succeeded`, 0 linhas modificadas na Silver)
+
+### Evidência visual da execução completa (`run_id = 990590794944275`, 8/8 `Succeeded`)
+
+![Lista das 8 tasks verdes](images/05_job_run_list.png)
+
+![Grafo DAG das 8 tasks](images/06_job_run_graph.png)
 
 ## 1. Conferência Landing e Bronze contra a API NVD
 

@@ -72,7 +72,7 @@ Detalhes completos em [docs/ARQUITETURA.md](docs/ARQUITETURA.md), [docs/DADOS.md
 
 ## Job DAB validado (8 tasks em serverless)
 
-Execução idempotente final `990590794944275` concluída com **SUCCESS** em todas as 8 tarefas (6 min 36 s, **0 linhas modificadas na Silver** nas versões Delta 15, 16 e 17), além da execução de backfill controlado `624739032543459` (8/8 `SUCCESS`):
+Execução idempotente final `990590794944275` concluída com **Succeeded** em todas as 8 tarefas (`6 min 21 s`, **0 linhas modificadas na Silver** nas versões Delta 15, 16 e 17), além da execução de backfill controlado `624739032543459` (8/8 `Succeeded`):
 
 - **Bronze (em paralelo):** `bronze_critical`, `bronze_high`, `bronze_medium` (com fallback automático para modo público da NVD caso o secret scope não exista no workspace de teste)
 - **Silver (encadeadas contra `ConcurrentAppendException`):** `silver_critical` -> `silver_high` -> `silver_medium`
