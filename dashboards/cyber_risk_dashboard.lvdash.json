@@ -148,6 +148,21 @@
       ]
     },
     {
+      "name": "ds_ml_mix",
+      "displayName": "Composição Percentual por Faixa ML (Gold)",
+      "queryLines": [
+        "WITH base AS (\n",
+        "  SELECT conjunto_validacao, faixa_prioridade, severidade_fatia, COUNT(*) AS qtd\n",
+        "  FROM cves_priorizacao_risco\n",
+        "  GROUP BY 1, 2, 3\n",
+        ")\n",
+        "SELECT conjunto_validacao, faixa_prioridade, severidade_fatia, qtd,\n",
+        "       qtd * 1.0 / SUM(qtd) OVER (PARTITION BY conjunto_validacao, faixa_prioridade) AS pct_na_faixa\n",
+        "FROM base\n",
+        "ORDER BY conjunto_validacao, faixa_prioridade, severidade_fatia"
+      ]
+    },
+    {
       "name": "ds_ml_top50",
       "displayName": "Top 50 CVEs Priorizadas por Conjunto (Gold ML)",
       "queryLines": [
@@ -192,7 +207,7 @@
       "displayName": "Fila Acionável CISA KEV (Gold)",
       "queryLines": [
         "SELECT cve_id, severidade_fatia,\n",
-        "       CASE WHEN eh_ponto_cego_high_med THEN 'Ponto cego (HIGH/MEDIUM)' ELSE 'CRITICAL' END AS tipo_alerta,\n",
+        "       CASE WHEN eh_ponto_cego_high_med THEN 'Ponto cego' ELSE 'CRITICAL' END AS tipo_alerta,\n",
         "       CASE WHEN eh_ponto_cego_high_med THEN 1 ELSE 0 END AS flag_ponto_cego,\n",
         "       CASE WHEN attack_vector = 'NETWORK' AND privileges_required = 'NONE' THEN 1 ELSE 0 END AS flag_remoto_sem_auth,\n",
         "       cvss_score, cisa_exploit_add, publicado_em_data,\n",
@@ -800,32 +815,8 @@
                   { "fieldName": "cwe_principal", "displayName": "CWE" },
                   { "fieldName": "total_cves", "displayName": "Total" },
                   { "fieldName": "cves_critical", "displayName": "CRITICAL" },
-                  {
-                    "fieldName": "cves_cisa_kev",
-                    "displayName": "CISA KEV",
-                    "style": {
-                      "type": "basic",
-                      "rules": [
-                        {
-                          "condition": { "operand": { "type": "data-value", "value": "3" }, "operator": ">=" },
-                          "backgroundColor": { "themeColorType": "visualizationColors", "position": 1 }
-                        }
-                      ]
-                    }
-                  },
-                  {
-                    "fieldName": "kev_ponto_cego_high_med",
-                    "displayName": "Ponto Cego",
-                    "style": {
-                      "type": "basic",
-                      "rules": [
-                        {
-                          "condition": { "operand": { "type": "data-value", "value": "1" }, "operator": ">=" },
-                          "backgroundColor": { "themeColorType": "visualizationColors", "position": 2 }
-                        }
-                      ]
-                    }
-                  },
+                  { "fieldName": "cves_cisa_kev", "displayName": "CISA KEV" },
+                  { "fieldName": "kev_ponto_cego_high_med", "displayName": "Ponto Cego" },
                   {
                     "fieldName": "pct_rede_sem_auth_ratio",
                     "displayName": "% Remoto s/ Auth",
@@ -890,6 +881,14 @@
                 }
               },
               {
+                "name": "q_mix_conjunto",
+                "query": {
+                  "datasetName": "ds_ml_mix",
+                  "fields": [{ "name": "conjunto_validacao", "expression": "`conjunto_validacao`" }],
+                  "disaggregated": false
+                }
+              },
+              {
                 "name": "q_top50_conjunto",
                 "query": {
                   "datasetName": "ds_ml_top50",
@@ -905,6 +904,7 @@
                 "fields": [
                   { "fieldName": "conjunto_validacao", "displayName": "Conjunto", "queryName": "q_ml_conjunto" },
                   { "fieldName": "conjunto_validacao", "displayName": "Conjunto", "queryName": "q_ganho_conjunto" },
+                  { "fieldName": "conjunto_validacao", "displayName": "Conjunto", "queryName": "q_mix_conjunto" },
                   { "fieldName": "conjunto_validacao", "displayName": "Conjunto", "queryName": "q_top50_conjunto" }
                 ]
               },
@@ -1088,20 +1088,19 @@
               {
                 "name": "main_query",
                 "query": {
-                  "datasetName": "ds_ml_priorizacao",
+                  "datasetName": "ds_ml_mix",
                   "fields": [
                     { "name": "faixa_prioridade", "expression": "`faixa_prioridade`" },
                     { "name": "severidade_fatia", "expression": "`severidade_fatia`" },
-                    { "name": "count(cve_id)", "expression": "COUNT(`cve_id`)" }
+                    { "name": "pct_na_faixa", "expression": "`pct_na_faixa`" }
                   ],
-                  "disaggregated": false
+                  "disaggregated": true
                 }
               }
             ],
             "spec": {
               "version": 3,
               "widgetType": "bar",
-              "mark": { "layout": "stack-100" },
               "encodings": {
                 "x": {
                   "fieldName": "faixa_prioridade",
@@ -1112,9 +1111,10 @@
                   "displayName": "Faixa ML"
                 },
                 "y": {
-                  "fieldName": "count(cve_id)",
+                  "fieldName": "pct_na_faixa",
                   "scale": { "type": "quantitative" },
-                  "displayName": "Composição (%)"
+                  "displayName": "Composição (%)",
+                  "format": { "type": "number-percent", "decimalPlaces": { "type": "max", "places": 0 } }
                 },
                 "color": {
                   "fieldName": "severidade_fatia",
@@ -1134,7 +1134,7 @@
                 "showTitle": true,
                 "title": "Mix % de Severidade Real por Faixa ML",
                 "showDescription": true,
-                "description": "P1 concentra 37,7% CRITICAL + 41,9% HIGH; P3 concentra MEDIUM."
+                "description": "P1 concentra 38% CRITICAL + 42% HIGH; P3 concentra 58% MEDIUM."
               }
             }
           },
@@ -1175,16 +1175,7 @@
                   {
                     "fieldName": "prob_critical",
                     "displayName": "Prob. CRITICAL",
-                    "format": { "type": "number-percent", "decimalPlaces": { "type": "max", "places": 1 } },
-                    "style": {
-                      "type": "basic",
-                      "rules": [
-                        {
-                          "condition": { "operand": { "type": "data-value", "value": "0.9" }, "operator": ">=" },
-                          "backgroundColor": { "themeColorType": "visualizationColors", "position": 1 }
-                        }
-                      ]
-                    }
+                    "format": { "type": "number-percent", "decimalPlaces": { "type": "max", "places": 1 } }
                   },
                   { "fieldName": "faixa_prioridade", "displayName": "Faixa ML" },
                   { "fieldName": "severidade_fatia", "displayName": "Severidade Real" },
@@ -1497,19 +1488,7 @@
                   { "fieldName": "total_cves", "displayName": "Total" },
                   { "fieldName": "cves_critical", "displayName": "CRITICAL" },
                   { "fieldName": "cves_exposicao_maxima", "displayName": "Exp. Máx." },
-                  {
-                    "fieldName": "cves_cisa_kev",
-                    "displayName": "CISA KEV",
-                    "style": {
-                      "type": "basic",
-                      "rules": [
-                        {
-                          "condition": { "operand": { "type": "data-value", "value": "1" }, "operator": ">=" },
-                          "backgroundColor": { "themeColorType": "visualizationColors", "position": 1 }
-                        }
-                      ]
-                    }
-                  },
+                  { "fieldName": "cves_cisa_kev", "displayName": "CISA KEV" },
                   {
                     "fieldName": "pct_rede_sem_auth_ratio",
                     "displayName": "% Remoto s/ Auth",
@@ -1564,7 +1543,7 @@
                     "type": "categorical",
                     "mappings": [
                       { "value": "CRITICAL", "color": "#E15759" },
-                      { "value": "Ponto cego (HIGH/MEDIUM)", "color": "#F28E2C" }
+                      { "value": "Ponto cego", "color": "#F28E2C" }
                     ]
                   }
                 },
@@ -1595,8 +1574,7 @@
                     { "name": "cvss_score", "expression": "`cvss_score`" },
                     { "name": "vendor_principal", "expression": "`vendor_principal`" },
                     { "name": "produto_principal", "expression": "`produto_principal`" },
-                    { "name": "cwe_principal", "expression": "`cwe_principal`" },
-                    { "name": "attack_vector", "expression": "`attack_vector`" }
+                    { "name": "cwe_principal", "expression": "`cwe_principal`" }
                   ],
                   "disaggregated": true
                 }
@@ -1613,7 +1591,7 @@
                     "link": { "templatedURL": "https://nvd.nist.gov/vuln/detail/{{@}}" }
                   },
                   { "fieldName": "cisa_exploit_add", "displayName": "Inclusão KEV" },
-                  { "fieldName": "tipo_alerta", "displayName": "Tipo de Alerta" },
+                  { "fieldName": "tipo_alerta", "displayName": "Alerta" },
                   {
                     "fieldName": "cvss_score",
                     "displayName": "CVSS",
@@ -1621,8 +1599,7 @@
                   },
                   { "fieldName": "vendor_principal", "displayName": "Fornecedor" },
                   { "fieldName": "produto_principal", "displayName": "Produto" },
-                  { "fieldName": "cwe_principal", "displayName": "CWE" },
-                  { "fieldName": "attack_vector", "displayName": "Vetor" }
+                  { "fieldName": "cwe_principal", "displayName": "CWE" }
                 ]
               },
               "frame": {
