@@ -3,8 +3,9 @@
 Execução completa no Databricks Free Edition sobre os dados de 2026 (janeiro a 04/12/2026).
 
 - **Job DAB:** `pipeline_risco_cibernetico` (8 tasks, compute serverless `STANDARD`)
-- **Execução idempotente (2ª rodada):** `run_id = 477295603295175` (4 min 24 s, 0 linhas modificadas na Silver)
-- **Execução completa com evolução de contrato (CPE + multi-CWE + 6 Gold + explicabilidade ML):** `run_id = 549474176318866` (5 min 48 s, todas as 8 tasks `SUCCESS`)
+- **Execução idempotente inicial (2ª rodada):** `run_id = 477295603295175` (4 min 24 s, 0 linhas modificadas na Silver)
+- **Execução com evolução de contrato Dia 0 + ML calibrado:** `run_id = 624739032543459` (7 min 43 s, todas as 8 tasks `SUCCESS`)
+- **Execução idempotente final (parâmetros padrão `extrair=nao, backfill_contrato=nao`):** `run_id = 990590794944275` (6 min 36 s, todas as 8 tasks `SUCCESS`, 0 linhas modificadas na Silver)
 
 ## 1. Conferência Landing e Bronze contra a API NVD
 
@@ -32,8 +33,13 @@ Na segunda execução (via Job DAB com `extrair = nao`), as três tarefas Bronze
 | 8 | `MERGE` | Backfill controlado `CRITICAL` (`backfill_contrato = sim`) | 0 | 2.284 |
 | 9 | `MERGE` | Backfill controlado `HIGH` (`backfill_contrato = sim`) | 0 | 5.843 |
 | 10 | `MERGE` | Backfill controlado `MEDIUM` (`backfill_contrato = sim`) | 0 | 7.346 |
+| 11 | `ADD COLUMNS` | Evolução Dia 0 (`vendor_cna_dia0`, sinais de URL, `defasagem_anos`) | | |
+| 12-14 | `MERGE` | Backfill controlado Dia 0 (`backfill_contrato = sim`) | 0 | 15.473 |
+| 15 | `MERGE` | Rodada idempotente final `CRITICAL` (`run_id = 990590794944275`) | **0** | **0** |
+| 16 | `MERGE` | Rodada idempotente final `HIGH` (`run_id = 990590794944275`) | **0** | **0** |
+| 17 | `MERGE` | Rodada idempotente final `MEDIUM` (`run_id = 990590794944275`) | **0** | **0** |
 
-**Nota sobre idempotência vs evolução de schema:** a comprovação de idempotência está nas **versões 4, 5 e 6**, onde o reprocessamento completo da base pelo Job DAB executou 3 `MERGE` com **0 linhas inseridas e 0 linhas atualizadas**. As **versões 8, 9 e 10** foram atualizações intencionais acionadas por `backfill_contrato = sim` logo após o `ADD COLUMNS` da versão 7 para preencher `vendor_principal`, `produto_principal`, `cwes_todos` e `dq_sem_cvss_v31` nas linhas já existentes. Em execuções normais (`backfill_contrato = nao`, padrão do Job), a cláusula de atualização permanece estritamente `s.atualizado_em > t.atualizado_em`.
+**Nota sobre idempotência vs evolução de schema:** a comprovação de idempotência está nas **versões 4 a 6** e novamente nas **versões 15 a 17** (última execução com os parâmetros padrão do Job), onde os 3 `MERGE` registraram **0 linhas inseridas e 0 linhas atualizadas**. As versões 8 a 10 e 12 a 14 foram atualizações intencionais acionadas por `backfill_contrato = sim` após cada `ADD COLUMNS` (v7 e v11). Em execuções normais (`backfill_contrato = nao`), o `MERGE` atualiza estritamente quando `s.atualizado_em > t.atualizado_em`.
 
 Total na Silver: **15.473 linhas**, **15.473 `cve_id` distintos** (0 chaves nulas, 0 duplicatas, 80 CVEs ativamente exploradas no CISA KEV, 94,94% com CWE específico, 95,55% com fornecedor CPE mapeado).
 
@@ -80,20 +86,40 @@ Um terço da base (32,4%) concentra **86,9% das vulnerabilidades críticas** e *
 | `fabian` | 52 | 44 | 44 | 0 | 86,54% | 9,20 |
 | `google` | 252 | 40 | 35 | 4 | 74,21% | 7,17 |
 
-## 5. Avaliação temporal do baseline ML no MLflow
+## 5. Modelo Dia 0 calibrado, estudo de ablação e MLOps (MLflow + Unity Catalog)
 
-- **MLflow `run_id`:** `a53ffaf670dc4088a5f975d2660d5737` (`baseline_logreg_temporal_2026`)
-- **Split out-of-time:** treino Jan-Set/2026 (13.882 CVEs) vs teste Out-Dez/2026 (1.591 CVEs, prevalência real de `CRITICAL` = 9,4%)
-- **Métricas no teste:** `ROC AUC = 0,8355` | `PR AUC = 0,3369` | `Recall (CRITICAL) = 70,7%` | `F1 = 0,3746`
-- **Curva de ganho acumulado (out-of-time):** inspecionar apenas os **top 10% do backlog** (160 CVEs) captura **44,0% das `CRITICAL` (Lift 4,40x)** e **35,0% das CISA KEV**; os **top 20%** capturam **63,3% das `CRITICAL`** e **50,0% das CISA KEV**.
+- **Modelo registrado no Unity Catalog:** `cyber_risk.gold.modelo_triagem_cve_dia0` (versão `2`, artefato `mlflow.sklearn.log_model` com assinatura e exemplo de entrada)
+- **MLflow `run_id`:** `7ea353c21a9844f985af701703c283bb` (`day0_calibrated_logreg_ablation_2026`)
+- **Split out-of-time:** treino Jan-Set/2026 (13.882 CVEs) vs teste Out-Dez/2026 (1.591 CVEs, prevalência real de `CRITICAL` = 9,43%)
+- **Métricas principais com IC 95% (Bootstrap 500x):**
+  - `ROC AUC = 0,8467` (IC 95%: `[0,8126 ; 0,8754]`)
+  - `PR AUC = 0,3841` (**4,07x** a prevalência; IC 95%: `[0,3082 ; 0,4786]`)
+  - `Precision@50` (capacidade semanal de 1 analista) = **`54,0%`** (IC 95%: `[40,0% ; 68,0%]`)
+  - `Precision@Top10%` (159 CVEs) = **`42,8%`** (IC 95%: `[34,0% ; 51,6%]`), capturando **`45,3%` das `CRITICAL`** e **`50,0%` das CISA KEV**
+  - `Brier Score calibrado = 0,0741`
 
-| Conjunto | Faixa de prioridade | Total CVEs | Reais `CRITICAL` | Taxa real `CRITICAL` | CISA KEV |
-|---|---|---:|---:|---:|---:|
-| Teste (Out-Dez) | `P1 - Urgente` | 191 | 72 | **37,7%** | 9 |
-| Teste (Out-Dez) | `P2 - Alta` | 347 | 47 | 13,5% | 5 |
-| Teste (Out-Dez) | `P3 - Monitorar` | 1.053 | 31 | 2,9% | 6 |
+### Estudo de ablação out-of-time (`cyber_risk.gold.ml_ablacao_experimentos`)
 
-Na fila `P1 - Urgente` (apenas 12% das CVEs novas de Out-Dez), a densidade de falhas `CRITICAL` é **4,0x maior que a média** e captura **45% das CISA KEV** do trimestre, acompanhada dos 3 principais fatores positivos por CVE (`fatores_risco_top_tokens`).
+| Cenário | ROC AUC | PR AUC | Lift PR AUC | Prec@50 | Prec@10% | Recall@10% | KEV@10% | Brier |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0. Prevalência (Aleatório) | 0,5000 | 0,0943 | 1,00x | 9,4% | 9,4% | 10,0% | 10,0% | 0,0889 |
+| 1. Só CWE (Dia 0) | 0,7249 | 0,1743 | 1,85x | 18,0% | 20,8% | 22,0% | 25,0% | 0,0870 |
+| 2. Só Palavras-chave + URLs (Dia 0) | 0,6993 | 0,2838 | 3,01x | 46,0% | 34,0% | 36,0% | 50,0% | 0,0837 |
+| 3. Só CNA + Vendor CNA (Dia 0) | 0,6175 | 0,1225 | 1,30x | 6,0% | 11,3% | 12,0% | 15,0% | 0,0941 |
+| **4. Completo Dia 0 (Calibrado - Produção)** | **0,8467** | **0,3841** | **4,07x** | **54,0%** | **42,8%** | **45,3%** | **50,0%** | **0,0741** |
+| 5. Completo + CPE Pós-Análise (Referência) | 0,8455 | 0,3818 | 4,05x | 52,0% | 43,4% | 46,0% | 45,0% | 0,0743 |
+
+O modelo **estritamente Dia 0** superou o modelo de referência com CPE pós-análise em `ROC AUC`, `PR AUC`, `Precision@50`, `KEV@10%` e `Brier Score`, comprovando valor operacional sem aguardar a fila média de ~101,6 dias da NIST.
+
+### Calibração e faixas operacionais no teste (`Out-Dez/2026`)
+
+| Faixa calibrada | Total CVEs | Reais `CRITICAL` | Taxa real `CRITICAL` | CISA KEV |
+|---|---:|---:|---:|---:|
+| `P1 - Urgente` (`prob >= 30%`) | 265 | 84 | **31,7%** | **12 (60%)** |
+| `P2 - Alta` (`12% a 30%`) | 347 | 41 | 11,8% | 4 |
+| `P3 - Monitorar` (`< 12%`) | 979 | 25 | 2,6% | 4 |
+
+Curva de calibração (`cyber_risk.gold.ml_calibracao`): `0-5%` (previsto 2,4% vs real 0,7%), `5-12%` (8,2% vs 5,2%), `12-25%` (17,8% vs 9,9%), `25-45%` (33,9% vs 19,3%) e `45-100%` (57,0% vs 48,3%).
 
 ## 6. Onde travou e como foi resolvido
 

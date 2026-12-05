@@ -68,16 +68,16 @@ Detalhes completos em [docs/ARQUITETURA.md](docs/ARQUITETURA.md), [docs/DADOS.md
 - **Olhar só para `CRITICAL` gera ponto cego:** 35 das 80 vulnerabilidades ativamente exploradas (CISA KEV) têm severidade `HIGH` (26) ou `MEDIUM` (9).
 - **Fraquezas técnicas e fornecedores de maior impacto:** `CWE-74` (Injection, 239 `CRITICAL`, média 9,00), `CWE-89` (SQL Injection, 163 `CRITICAL`) e `CWE-78` (OS Command Injection, 94 `CRITICAL`, 5 CISA KEV) lideram em severidade; nos registros CPE 2.3, `ibm` (97), `microsoft` (76, 4 KEV) e `mozilla` (75, 98,2% remoto sem login) lideram em `CRITICAL`.
 - **Regras de Data Quality nascidas do dado real (6 regras):** 1.720 CVEs (11,1%) publicadas em 2026 possuem ID de ano anterior (embargo coordenado válido, preservadas com `dq_divulgacao_tardia = true`), e 783 (5,1%) não tinham nenhum CWE específico no array (`NVD-CWE-Other`/`noinfo`), normalizadas sem perda de linha.
-- **Baseline interpretável no MLflow (sem vazamento de CVSS):** usando descrição textual (TF-IDF), CWE, CNA, referências e CPEs em validação temporal (treino Jan-Set, teste Out-Dez), o modelo atingiu **`ROC AUC = 0,8355`** e **`Recall = 70,7%`**. Na curva de ganho acumulado, inspecionar os **top 10% do backlog** captura **44,0% das `CRITICAL` (Lift 4,40x)** e **35,0% das CISA KEV**; a fila **`P1 - Urgente`** (12% do teste) entregou **37,7% de `CRITICAL` reais (4,0x acima da média de 9,4%)** e **45% das CISA KEV**, com os 3 principais fatores de risco explicados linha a linha (`fatores_risco_top_tokens`).
+- **Modelo calibrado de priorização no Dia 0 (MLflow + Unity Catalog):** auditado empiricamente contra CVEs `Awaiting Analysis`/`Received` (usando apenas sinais disponíveis na publicação: descrição, CNA, `vendor_cna_dia0` via `affected`, CWE, URLs brutas e `defasagem_anos`; excluindo CVSS, CPE e tags pós-análise da NIST). Com Bayesian Target Encoding out-of-fold, calibração sigmoide e registro no Unity Catalog (`cyber_risk.gold.modelo_triagem_cve_dia0`), atingiu **`ROC AUC = 0,8467`** (IC 95%: `[0,8126 ; 0,8754]`), **`PR AUC = 0,3841` (4,07x a prevalência de 9,4%)**, **`Precision@50 = 54,0%`** e **`Brier Score = 0,0741`**, superando inclusive o modelo de referência com CPE pós-análise (`0,8455 / 0,3818`). No Top 10% do backlog (159 CVEs), captura **45,3% das `CRITICAL`** e **50,0% das CISA KEV**; na fila calibrada **`P1 - Urgente` (`prob >= 30%`)**, captura **60% das CISA KEV** do trimestre com explicabilidade linha a linha (`fatores_risco_top_tokens`).
 
 ## Job DAB validado (8 tasks em serverless)
 
-Execução completa `549474176318866` concluída com **SUCCESS** em todas as 8 tarefas (5 min 48 s), após comprovação de idempotência na rodada `477295603295175` (0 linhas modificadas na Silver):
+Execução idempotente final `990590794944275` concluída com **SUCCESS** em todas as 8 tarefas (6 min 36 s, **0 linhas modificadas na Silver** nas versões Delta 15, 16 e 17), além da execução de backfill controlado `624739032543459` (8/8 `SUCCESS`):
 
-- **Bronze (em paralelo):** `bronze_critical`, `bronze_high`, `bronze_medium`
+- **Bronze (em paralelo):** `bronze_critical`, `bronze_high`, `bronze_medium` (com fallback automático para modo público da NVD caso o secret scope não exista no workspace de teste)
 - **Silver (encadeadas contra `ConcurrentAppendException`):** `silver_critical` -> `silver_high` -> `silver_medium`
 - **Gold (6 tabelas + reconciliação):** `gold_risco_cves`
-- **ML / MLflow + explicabilidade:** `ml_priorizacao_risco`
+- **ML / MLflow + Unity Catalog (`ml_priorizacao_risco`):** `cves_features_ml`, `cves_priorizacao_risco`, `ml_ablacao_experimentos`, `ml_calibracao` e modelo `cyber_risk.gold.modelo_triagem_cve_dia0`
 
 ## Dashboard Databricks (versionado no DAB)
 
@@ -114,12 +114,13 @@ cyber-risk-lakehouse/
 │   ├── cyber_risk_dashboard.dashboard.yml # Recurso DAB do dashboard (lookup dinâmico de warehouse)
 │   └── cyber_risk_pipeline.job.yml        # Job pipeline_risco_cibernetico (8 tasks, ano, extrair e backfill_contrato)
 ├── src/
+│   ├── pipeline_rules.py                  # Módulo Python puro compartilhado entre notebooks e testes unitários
 │   ├── 00_setup_unity_catalog.sql         # Catálogo cyber_risk, schemas e volumes
 │   ├── 00_validate_nvd_api.py             # Teste de conectividade com Databricks Secrets
 │   ├── 01_bronze_ingestao_cves.py         # Ingestão parametrizada NVD com snapshots imutáveis + Auto Loader
-│   ├── 02_silver_merge_cves.py            # Contrato Silver, CPE 2.3, 6 regras de DQ e MERGE com CDF
+│   ├── 02_silver_merge_cves.py            # Contrato Silver, CPE 2.3, sinais Dia 0, 6 regras de DQ e MERGE com CDF
 │   ├── 03_gold_risk_marts.sql             # 6 tabelas Gold (marts, Threat Hunting e observabilidade) + reconciliação
-│   └── 04_ml_risk_prioritization.py       # Feature Engineering, explicabilidade local e baseline temporal no MLflow
+│   └── 04_ml_risk_prioritization.py       # Feature Engineering Dia 0, ablação, calibração, Bootstrap e registro UC
 ├── sql/
 │   └── 01_qualidade_e_reconciliacao.sql   # Consultas de auditoria ponta a ponta e curva de ganho acumulado
 ├── docs/

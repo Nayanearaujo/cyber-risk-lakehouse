@@ -14,8 +14,10 @@
 | `cyber_risk.gold.cves_por_vendor` | Fornecedor extraído do CPE 2.3 (`vendor_principal`) | `CREATE OR REPLACE TABLE` |
 | `cyber_risk.gold.cves_cisa_kev_acao` | 1 linha por CVE com exploração ativa confirmada (CISA KEV) | `CREATE OR REPLACE TABLE` |
 | `cyber_risk.gold.pipeline_observabilidade` | 1 linha por camada (Bronze, Silver, Gold) + indicadores de DQ | `CREATE OR REPLACE TABLE` |
-| `cyber_risk.gold.cves_features_ml` | 1 linha por CVE válida (sinais sem campos CVSS) | `overwrite` com `overwriteSchema=true` |
-| `cyber_risk.gold.cves_priorizacao_risco` | 1 linha por CVE válida (score, faixa P1/P2/P3 e `fatores_risco_top_tokens`) | `overwrite` com rastreio por `mlflow_run_id` |
+| `cyber_risk.gold.cves_features_ml` | 1 linha por CVE válida (sinais Dia 0 + referência pós-análise) | `overwrite` com `overwriteSchema=true` |
+| `cyber_risk.gold.cves_priorizacao_risco` | 1 linha por CVE válida (prob. calibrada, P1/P2/P3, `fatores_risco_top_tokens` e `modelo_versao`) | `overwrite` com rastreio por `mlflow_run_id` e `modelo_nome` |
+| `cyber_risk.gold.ml_ablacao_experimentos` | 1 linha por cenário do estudo de ablação (6 cenários out-of-time) | `overwrite` |
+| `cyber_risk.gold.ml_calibracao` | 1 linha por faixa de probabilidade calibrada (previsto vs real) | `overwrite` |
 
 ## Decisões tomadas a partir do dado real de 2026
 
@@ -39,7 +41,10 @@ A Silver preserva **todas** as CVEs carregadas da Bronze com `vuln_status` visí
 ### 4. Extração de fornecedor e produto (CPE 2.3)
 A Silver faz parsing determinístico do padrão `cpe:2.3:<parte>:<vendor>:<product>:...` em `configurations.nodes.cpeMatch`, preenchendo `vendor_principal` e `produto_principal` (ou `'nao_informado'` quando ausente). Na base de 2026, **95,55% das CVEs** possuem fornecedor mapeado, chegando a **100% (80 de 80)** nas falhas com exploração ativa no CISA KEV.
 
-### 5. Limites conhecidos e honestidade analítica
+### 5. Auditoria empírica Dia 0 vs Pós-Análise e honestidade analítica
 - **Backlog da NVD nos meses recentes:** os volumes de outubro e novembro parecem menores que março porque a consulta filtra por `cvssV3Severity` (`CRITICAL`, `HIGH`, `MEDIUM`) e muitas CVEs recém-publicadas ainda aguardam a pontuação CVSS da NIST (~101,6 dias de revisão média). A tabela `cves_por_mes` explicita essa janela na coluna `status_maturidade_dado`. Mesmo assim, novembro teve o maior número de falhas **CISA KEV** (12), mostrando que volume bruto baixo não significa risco baixo.
 - **Mês corrente parcial:** dezembro de 2026 vai até 04/12/2026 e está marcado com `mes_parcial = true` em `cves_por_mes`.
-- **Escopo metodológico do baseline de ML:** o modelo não usa `cvss_score` nem subscores CVSS como entrada, mas avalia a separação supervisionada sobre CVEs já pontuadas em CVSS v3.1 usando o snapshot atual da Silver (onde CWE, CPEs e referências podem ter sido enriquecidos após a publicação inicial). Para operação em produção no "Dia 0" (antes da análise da NIST), o próximo passo é incluir CVEs `Awaiting Analysis` e reconstruir features a partir de snapshots históricos da publicação.
+- **Auditoria empírica de disponibilidade no Dia 0 (142 CVEs `Awaiting Analysis`/`Received` vs 15.331 pós-análise):**
+  - Disponíveis no Dia 0 (usados no modelo de produção): `descriptions` (100%), `sourceIdentifier` (100%), `affected` / `vendor_cna_dia0` (100%), URLs brutas de `references` (100%), `defasagem_anos` (100%) e `weaknesses` / CWE (99,3%).
+  - Excluídos do modelo Dia 0 por só existirem após análise da NIST: `configurations` / `qtd_cpes_afetados` (0,0% no Dia 0 vs 96,4% pós-análise), `references[*].tags` como `Exploit`/`Patch` (0,0% no Dia 0 vs 96,2% pós-análise) e qualquer campo CVSS ou derivado de `lastModified`.
+- **Target encoding sem leakage:** as taxas históricas suavizadas (`Bayesian target encoding`, `smoothing = 20`) por CNA, CWE e `vendor_cna_dia0` são calculadas com validação out-of-fold apenas no treino (Jan-Set) e aplicadas ao teste (Out-Dez) usando somente estatísticas do treino.

@@ -168,17 +168,27 @@
       "queryLines": [
         "WITH top_por_split AS (\n",
         "  SELECT cve_id, prob_critical, faixa_prioridade, severidade_fatia,\n",
-        "         eh_explorada_cisa_kev, cwe_principal, vendor_principal,\n",
+        "         eh_explorada_cisa_kev, cwe_principal, vendor_cna_dia0,\n",
         "         fatores_risco_top_tokens, conjunto_validacao, mes_publicacao,\n",
         "         ROW_NUMBER() OVER (PARTITION BY conjunto_validacao ORDER BY prob_critical DESC, cve_id) AS pos\n",
         "  FROM cves_priorizacao_risco\n",
         ")\n",
         "SELECT cve_id, prob_critical, faixa_prioridade, severidade_fatia,\n",
-        "       eh_explorada_cisa_kev, vendor_principal, cwe_principal,\n",
+        "       eh_explorada_cisa_kev, vendor_cna_dia0, cwe_principal,\n",
         "       fatores_risco_top_tokens, conjunto_validacao, mes_publicacao\n",
         "FROM top_por_split\n",
         "WHERE pos <= 50\n",
         "ORDER BY conjunto_validacao, pos"
+      ]
+    },
+    {
+      "name": "ds_ml_ablacao",
+      "displayName": "Estudo de Ablação Out-of-Time (Gold ML)",
+      "queryLines": [
+        "SELECT ordem, cenario, roc_auc, pr_auc, lift_pr_auc,\n",
+        "       precision_at_50, precision_top10_pct, kev_top10_pct, brier_score\n",
+        "FROM ml_ablacao_experimentos\n",
+        "ORDER BY ordem"
       ]
     },
     {
@@ -294,11 +304,11 @@
         "WITH buckets AS (\n",
         "  SELECT CASE WHEN conjunto_validacao = 'treino_jan_set' THEN '1. Treino (Jan-Set)' ELSE '2. Teste (Out-Dez)' END AS periodo_label,\n",
         "         CASE\n",
-        "           WHEN prob_critical < 0.2 THEN '0-20%'\n",
-        "           WHEN prob_critical < 0.4 THEN '20-40%'\n",
-        "           WHEN prob_critical < 0.6 THEN '40-60%'\n",
-        "           WHEN prob_critical < 0.8 THEN '60-80%'\n",
-        "           ELSE '80-100%'\n",
+        "           WHEN prob_critical < 0.05 THEN '0-5%'\n",
+        "           WHEN prob_critical < 0.12 THEN '5-12%'\n",
+        "           WHEN prob_critical < 0.25 THEN '12-25%'\n",
+        "           WHEN prob_critical < 0.45 THEN '25-45%'\n",
+        "           ELSE '45-100%'\n",
         "         END AS faixa_prob,\n",
         "         COUNT(*) AS qtd_cves\n",
         "  FROM cves_priorizacao_risco\n",
@@ -852,9 +862,9 @@
             "name": "header-ml",
             "multilineTextboxSpec": {
               "lines": [
-                "# Triagem Preditiva de Risco Crítico (MLflow + Explicabilidade)\n",
+                "# Triagem Preditiva no Dia 0 (MLflow + Unity Catalog + Calibração)\n",
                 "\n",
-                "Baseline interpretável (`LogisticRegression` + TF-IDF) treinado **sem variáveis CVSS** na entrada (teste Out-Dez: **ROC AUC = 0,8355**, **Recall = 70,7%**). Cada CVE exibe seus **3 principais fatores de risco** calculados dos coeficientes do modelo."
+                "Modelo calibrado (`modelo_triagem_cve_dia0` no Unity Catalog) treinado **apenas com sinais do Dia 0** (sem CVSS, CPE ou tags pós-análise): **ROC AUC = 0,8467**, **PR AUC = 0,3841 (4,07x prevalência)**, **Precision@50 = 54,0%** e **Brier = 0,0741**."
               ]
             }
           },
@@ -946,9 +956,9 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Fila P1 - Urgente (prob >= 70%)",
+                "title": "Fila P1 - Urgente (prob >= 30%)",
                 "showDescription": true,
-                "description": "Apenas 12% do backlog no teste Out-Dez"
+                "description": "16,7% do backlog no teste Out-Dez (calibrado)"
               }
             }
           },
@@ -981,7 +991,7 @@
                 "showTitle": true,
                 "title": "Densidade Real de CRITICAL em P1",
                 "showDescription": true,
-                "description": "4,0x acima da taxa média do teste (9,4%)"
+                "description": "3,4x acima da taxa média do teste (9,4%)"
               }
             }
           },
@@ -1014,7 +1024,7 @@
                 "showTitle": true,
                 "title": "CISA KEV Capturadas em P1",
                 "showDescription": true,
-                "description": "45% das falhas ativas do trimestre na 1ª fila"
+                "description": "60% das falhas ativas do trimestre na 1ª fila"
               }
             }
           },
@@ -1075,7 +1085,7 @@
                 "showTitle": true,
                 "title": "Curva de Ganho Acumulado (Cumulative Gains por Decil)",
                 "showDescription": true,
-                "description": "Top 10% do backlog captura 44,0% das CRITICAL (Lift 4,4x) e 35,0% das KEV; top 20% captura 63,3% das CRITICAL."
+                "description": "Top 10% captura 45,3% das CRITICAL (Lift 4,5x) e 50,0% das KEV; Precision@50 = 54,0%."
               }
             }
           },
@@ -1134,7 +1144,7 @@
                 "showTitle": true,
                 "title": "Mix % de Severidade Real por Faixa ML",
                 "showDescription": true,
-                "description": "P1 concentra 38% CRITICAL + 42% HIGH; P3 concentra 58% MEDIUM."
+                "description": "P1 concentra 32% CRITICAL + 44% HIGH; P3 concentra 60% MEDIUM."
               }
             }
           },
@@ -1154,7 +1164,7 @@
                     { "name": "faixa_prioridade", "expression": "`faixa_prioridade`" },
                     { "name": "severidade_fatia", "expression": "`severidade_fatia`" },
                     { "name": "eh_explorada_cisa_kev", "expression": "`eh_explorada_cisa_kev`" },
-                    { "name": "vendor_principal", "expression": "`vendor_principal`" },
+                    { "name": "vendor_cna_dia0", "expression": "`vendor_cna_dia0`" },
                     { "name": "cwe_principal", "expression": "`cwe_principal`" },
                     { "name": "fatores_risco_top_tokens", "expression": "`fatores_risco_top_tokens`" }
                   ],
@@ -1174,13 +1184,13 @@
                   },
                   {
                     "fieldName": "prob_critical",
-                    "displayName": "Prob. CRITICAL",
+                    "displayName": "Prob. Calibrada",
                     "format": { "type": "number-percent", "decimalPlaces": { "type": "max", "places": 1 } }
                   },
                   { "fieldName": "faixa_prioridade", "displayName": "Faixa ML" },
                   { "fieldName": "severidade_fatia", "displayName": "Severidade Real" },
                   { "fieldName": "eh_explorada_cisa_kev", "displayName": "CISA KEV" },
-                  { "fieldName": "vendor_principal", "displayName": "Fornecedor (CPE)" },
+                  { "fieldName": "vendor_cna_dia0", "displayName": "Vendor CNA (Dia 0)" },
                   { "fieldName": "cwe_principal", "displayName": "CWE" },
                   { "fieldName": "fatores_risco_top_tokens", "displayName": "Fatores de Risco (Top Tokens)" }
                 ]
@@ -1249,26 +1259,74 @@
                 "showTitle": true,
                 "title": "Matriz de Triagem: Faixa ML x Severidade Real",
                 "showDescription": true,
-                "description": "Contagem absoluta de vulnerabilidades por faixa prevista e severidade oficial."
+                "description": "Contagem por faixa calibrada (P1 >= 30%, P2 12-30%, P3 < 12%)."
               }
             }
           },
-          "position": { "x": 0, "y": 20, "width": 7, "height": 6 }
+          "position": { "x": 0, "y": 20, "width": 5, "height": 6 }
         },
         {
           "widget": {
-            "name": "notes-ml-methodology",
-            "multilineTextboxSpec": {
-              "lines": [
-                "### Escopo Metodológico & Transparência\n",
-                "\n",
-                "- **Zero Data Leakage:** nenhum campo CVSS (`cvss_score`, `attack_vector`, `privileges_required`) entra nas features.\n",
-                "- **Faixas Operacionais:** `P1 - Urgente` (`>= 70%`), `P2 - Alta` (`45% a 70%`) e `P3 - Monitorar` (`< 45%`).\n",
-                "- **Limite para Produção Dia 0:** o baseline avalia separação sobre CVEs já pontuadas em CVSS v3.1 usando o snapshot atual da Silver. Operar antes da análise da NIST exige incluir CVEs `Awaiting Analysis` e features em snapshot histórico da publicação."
-              ]
+            "name": "table-ml-ablation",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_ml_ablacao",
+                  "fields": [
+                    { "name": "cenario", "expression": "`cenario`" },
+                    { "name": "roc_auc", "expression": "`roc_auc`" },
+                    { "name": "pr_auc", "expression": "`pr_auc`" },
+                    { "name": "precision_at_50", "expression": "`precision_at_50`" },
+                    { "name": "precision_top10_pct", "expression": "`precision_top10_pct`" },
+                    { "name": "kev_top10_pct", "expression": "`kev_top10_pct`" }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  { "fieldName": "cenario", "displayName": "Cenário (Ablação Out-of-Time)" },
+                  {
+                    "fieldName": "roc_auc",
+                    "displayName": "ROC AUC",
+                    "format": { "type": "number", "decimalPlaces": { "type": "exact", "places": 4 } }
+                  },
+                  {
+                    "fieldName": "pr_auc",
+                    "displayName": "PR AUC",
+                    "format": { "type": "number", "decimalPlaces": { "type": "exact", "places": 4 } }
+                  },
+                  {
+                    "fieldName": "precision_at_50",
+                    "displayName": "Prec@50",
+                    "format": { "type": "number-percent", "decimalPlaces": { "type": "max", "places": 1 } }
+                  },
+                  {
+                    "fieldName": "precision_top10_pct",
+                    "displayName": "Prec@10%",
+                    "format": { "type": "number-percent", "decimalPlaces": { "type": "max", "places": 1 } }
+                  },
+                  {
+                    "fieldName": "kev_top10_pct",
+                    "displayName": "KEV@10%",
+                    "format": { "type": "number-percent", "decimalPlaces": { "type": "max", "places": 0 } }
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Estudo de Ablação (Teste Out-Dez): Prova de Ganho no Dia 0",
+                "showDescription": true,
+                "description": "O modelo Dia 0 (PR AUC 0,3841 = 4,07x prevalência) supera até o cenário com CPE pós-análise."
+              }
             }
           },
-          "position": { "x": 7, "y": 20, "width": 5, "height": 6 }
+          "position": { "x": 5, "y": 20, "width": 7, "height": 6 }
         }
       ]
     },
@@ -1907,9 +1965,9 @@
                   "fieldName": "faixa_prob",
                   "scale": {
                     "type": "categorical",
-                    "sort": { "by": "custom-order", "orderedValues": ["0-20%", "20-40%", "40-60%", "60-80%", "80-100%"] }
+                    "sort": { "by": "custom-order", "orderedValues": ["0-5%", "5-12%", "12-25%", "25-45%", "45-100%"] }
                   },
-                  "displayName": "Probabilidade Prevista"
+                  "displayName": "Probabilidade Calibrada"
                 },
                 "y": {
                   "fieldName": "pct_do_conjunto",
@@ -1932,9 +1990,9 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Monitoramento de Drift do Modelo (Jan-Set vs Out-Dez)",
+                "title": "Drift do Modelo Registrado (Jan-Set vs Out-Dez)",
                 "showDescription": true,
-                "description": "Cauda 80-100% reduz de 10,4% para 5,8% acompanhando a menor prevalência de CRITICAL no Q4."
+                "description": "Cauda 45-100% calibrada reduz de 11,4% para 7,3% acompanhando a menor prevalência de CRITICAL no Q4."
               }
             }
           },

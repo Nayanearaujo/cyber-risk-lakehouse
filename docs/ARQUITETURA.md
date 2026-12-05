@@ -35,7 +35,8 @@ flowchart TD
 - **Bronze em paralelo (`bronze_critical`, `bronze_high`, `bronze_medium`):** cada severidade escreve em sua própria pasta, checkpoint e tabela Delta (`cves_critical_raw`, `cves_high_raw`, `cves_medium_raw`), sem risco de colisão.
 - **Silver encadeada (`silver_critical` -> `silver_high` -> `silver_medium`):** as três fatias executam `MERGE INTO cyber_risk.silver.cves`. Rodar uma por vez evita `ConcurrentAppendException` no Delta Lake.
 - **Gold unificada (`gold_risco_cves`):** recria as seis tabelas analíticas e operacionais (`cves_por_mes`, `cves_por_cwe`, `cves_por_vetor_ataque`, `cves_por_vendor`, `cves_cisa_kev_acao` e `pipeline_observabilidade`) e roda a conferência conjunta de soma contra a Silver.
-- **Extensão ML (`ml_priorizacao_risco`):** constrói a feature table sem vazamento de campos CVSS, treina o baseline temporal com MLflow e grava a tabela de priorização na Gold com explicabilidade local (`fatores_risco_top_tokens`).
+- **Extensão ML (`ml_priorizacao_risco`):** constrói a feature table estritamente de Dia 0 (auditada contra CVEs `Awaiting Analysis`/`Received`), aplica Bayesian Target Encoding out-of-fold sem leakage, roda estudo de ablação com 6 cenários, calibra probabilidades (`CalibratedClassifierCV`), calcula intervalos de confiança Bootstrap 95% e registra o modelo no Unity Catalog (`cyber_risk.gold.modelo_triagem_cve_dia0`) com assinatura via `mlflow.sklearn.log_model`.
+- **Regras compartilhadas e testes sobre código real (`src/pipeline_rules.py`):** as funções determinísticas (extração de UUID, hash de snapshot imutável, seleção CVSS Primary/Secondary, CWE, CPE 2.3, Bayesian Target Encoding e Precision/Recall@K) vivem em módulo Python puro importado pelos notebooks e validado diretamente pelos 9 testes unitários.
 
 ## Precedência de parâmetros
 
