@@ -47,6 +47,8 @@ Na segunda execução (via Job DAB com `extrair = nao`), as três tarefas Bronze
 
 **Nota sobre idempotência vs evolução de schema:** a comprovação de idempotência está nas **versões 4 a 6** e novamente nas **versões 15 a 17** (última execução com os parâmetros padrão do Job), onde os 3 `MERGE` registraram **0 linhas inseridas e 0 linhas atualizadas**. As versões 8 a 10 e 12 a 14 foram atualizações intencionais acionadas por `backfill_contrato = sim` após cada `ADD COLUMNS` (v7 e v11). Em execuções normais (`backfill_contrato = nao`), o `MERGE` atualiza estritamente quando `s.atualizado_em > t.atualizado_em`.
 
+![Histórico Delta da Silver comprovando idempotência (versões 4-6 e 15-17 com 0 inseridas e 0 atualizadas)](images/07_silver_idempotencia.png)
+
 Total na Silver: **15.473 linhas**, **15.473 `cve_id` distintos** (0 chaves nulas, 0 duplicatas, 80 CVEs ativamente exploradas no CISA KEV, 94,94% com CWE específico, 95,55% com fornecedor CPE mapeado).
 
 **Regras de Data Quality com ocorrências reais na base de 2026:** das 6 regras implementadas na Silver, 4 são barreiras preventivas que registraram 0 violações (chave/datas válidas, score/ordem temporal, ausência de CVSS v3.1 e CVSS apenas Secondary), enquanto **2 regras detectaram comportamentos reais da API NVD**: **783 CVEs (5,06%)** sem CWE específico (`NVD-CWE-Other`/`noinfo`, normalizadas preservando a lista em `cwes_todos`) e **1.720 CVEs (11,12%)** com divulgação tardia (`ano_cve_id < 2026`, preservadas como embargo coordenado válido).
