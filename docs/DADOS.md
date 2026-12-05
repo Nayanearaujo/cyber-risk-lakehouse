@@ -38,6 +38,11 @@ A Silver preserva **todas** as CVEs carregadas da Bronze com `vuln_status` visí
 | 5 | CWE ausente ou genérico (`NVD-CWE-Other`, `NVD-CWE-noinfo`) | 783 (5,1%) | **Normaliza e mantém** | Preserva todos os códigos em `cwes_todos`, escolhe o primeiro CWE específico e normaliza genéricos para `Sem CWE específico` |
 | 6 | `ano_cve_id < ano(publicado_em)` (divulgação tardia) | 1.720 (11,1%) | **Flag informativa e mantém** | Dado válido de embargo coordenado; descartar perderia 11% da base |
 
+**Por que essas regras nasceram do dado real (e não de palpite):**
+- **Regras 5 e 6 (ocorrências reais em 2026: `783` e `1.720`):** descobertas ao perfilar a Bronze real. Ao inspecionar o array `weaknesses`, vimos que pegar só a posição 0 deixava 950 CVEs como genéricas (`NVD-CWE-Other`/`noinfo`); buscando o primeiro CWE específico em todo o array, reduzimos para **783 (5,06%)** e preservamos todos em `cwes_todos`. Da mesma forma, **1.720 CVEs (11,12%)** publicadas em 2026 carregam ID de ano anterior por embargo coordenado válido e são preservadas com flag explícita em vez de descartadas.
+- **Regra 4 (`0` violações após a correção determinística):** nasceu ao descobrir **7.604 CVEs (49,1% da base)** com múltiplas notas no array `cvssMetricV31` (`Primary` da NIST e `Secondary` da CNA). Zerar essa flag confirma que todas as 15.473 CVEs de 2026 já possuem `Primary`, mas a flag segue ativa para sinalizar futuras CVEs que chegarem apenas com nota `Secondary`.
+- **Regras 1, 2 e 3 (`0` violações):** barreiras preventivas de contrato (integridade de chave/datas, faixa CVSS `[0..10]` e separação explícita de ausência de CVSS v3.1) para proteger cargas futuras contra regressões da API.
+
 ### 4. Extração de fornecedor e produto (CPE 2.3)
 A Silver faz parsing determinístico do padrão `cpe:2.3:<parte>:<vendor>:<product>:...` em `configurations.nodes.cpeMatch`, preenchendo `vendor_principal` e `produto_principal` (ou `'nao_informado'` quando ausente). Na base de 2026, **95,55% das CVEs** possuem fornecedor mapeado, chegando a **100% (80 de 80)** nas falhas com exploração ativa no CISA KEV.
 
