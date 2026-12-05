@@ -1,5 +1,14 @@
 # Cyber Risk Lakehouse
 
+![Databricks](https://img.shields.io/badge/Databricks-Free_Edition-FF3621?style=flat&logo=databricks&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat&logo=python&logoColor=white)
+![PySpark](https://img.shields.io/badge/PySpark-Serverless-E25A1C?style=flat&logo=apachespark&logoColor=white)
+![Spark SQL](https://img.shields.io/badge/Spark_SQL-Delta_Lake-003F5C?style=flat&logo=databricks&logoColor=white)
+![Unity Catalog](https://img.shields.io/badge/Unity_Catalog-Governan%C3%A7a-1B3139?style=flat)
+![MLflow](https://img.shields.io/badge/MLflow-Tracking-0194E2?style=flat&logo=mlflow&logoColor=white)
+![DABs](https://img.shields.io/badge/Databricks_Asset_Bundles-IaC-21918C?style=flat)
+![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-CI-2088FF?style=flat&logo=githubactions&logoColor=white)
+
 Lakehouse de risco cibernético construído no Databricks Free Edition com dados públicos de vulnerabilidades (CVEs) da API NVD / NIST v2. O projeto implementa arquitetura medalhão completa no Unity Catalog (`cyber_risk`), gestão segura de credenciais com Databricks Secrets, regras de Data Quality desenhadas a partir do dado real de 2026, orquestração como código com Databricks Asset Bundles (DABs), testes automatizados no GitHub Actions e uma extensão de Feature Engineering + baseline interpretável no MLflow.
 
 ## Pergunta de negócio

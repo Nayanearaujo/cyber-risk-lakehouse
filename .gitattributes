@@ -1,0 +1,3 @@
+*.sql linguist-detectable=true linguist-language=SQL
+*.yml linguist-detectable=true
+*.yaml linguist-detectable=true
