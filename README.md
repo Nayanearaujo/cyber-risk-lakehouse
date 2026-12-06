@@ -30,6 +30,40 @@ Lakehouse de risco cibernético construído no Databricks Free Edition com dados
 | 9 | README com grão, chave, versão e escopo | Seção [Decisões de engenharia](#decisões-de-engenharia-grão-chave-versão-e-escopo) abaixo + [docs/DADOS.md](docs/DADOS.md) |
 | 10 | Chave fora do repositório e do histórico | Databricks Secrets (`cyber-risk`) + [scripts/validate_repository.py](scripts/validate_repository.py) + CI em [.github/workflows/validate.yml](.github/workflows/validate.yml) |
 
+## Como reproduzir
+
+1. Autentique na CLI do Databricks com OAuth:
+   ```bash
+   databricks auth login --host https://<seu-workspace>.cloud.databricks.com --profile dev
+   ```
+2. **(Opcional, recomendado)** Salve sua chave pessoal gratuita da NIST direto no Databricks Secret Scope (nunca em arquivos). Caso o scope não exista, a ingestão faz fallback automático para o modo público da API NVD (mais lento, com pausa de 6,5 s entre chamadas):
+   ```bash
+   databricks secrets create-scope cyber-risk -p dev
+   databricks secrets put-secret cyber-risk nvd_api_key -p dev
+   ```
+3. Crie o catálogo e os volumes executando [src/00_setup_unity_catalog.sql](src/00_setup_unity_catalog.sql).
+4. Valide e publique o bundle *(se o SQL Warehouse do seu workspace não se chamar `Serverless Starter Warehouse`, ajuste o nome em `databricks.yml` em `variables.warehouse_id.lookup.warehouse`)*:
+   ```bash
+   databricks bundle validate --strict -p dev
+   databricks bundle deploy -p dev
+   ```
+5. Rode a primeira carga extraindo da API e, nas execuções seguintes, use o padrão sem reextrair:
+   ```bash
+   # Primeira carga com extração das APIs
+   databricks bundle run pipeline_risco_cibernetico -p dev --params ano=2026,extrair=sim
+
+   # Reprocessamento idempotente usando os arquivos já salvos na Landing
+   databricks bundle run pipeline_risco_cibernetico -p dev
+
+   # Opcional: executar apenas o núcleo Bronze -> Silver -> Gold (pulando a extensão de ML)
+   databricks bundle run pipeline_risco_cibernetico -p dev --params rodar_ml=nao
+   ```
+6. Validação local (segurança e testes unitários):
+   ```bash
+   python scripts/validate_repository.py
+   python -m unittest discover -s tests -v
+   ```
+
 ## Arquitetura do pipeline
 
 ```mermaid
@@ -66,6 +100,15 @@ Detalhes completos em [docs/ARQUITETURA.md](docs/ARQUITETURA.md), [docs/DADOS.md
 - **Decisão de escopo:** todas as 15.473 CVEs da Bronze permanecem na Silver com `vuln_status` preservado (`Analyzed`, `Modified`, `Deferred`, `Undergoing Analysis`, `Awaiting Analysis`, `Received`). Filtros analíticos (`vuln_status NOT IN ('Rejected', 'Disputed')`) acontecem na Gold.
 - **Priorização de CVSS:** quase metade da base (7.604 CVEs) traz múltiplas métricas CVSS v3.1 (`Primary` da NIST e `Secondary` da CNA). A Silver prioriza `Primary` de forma determinística e separa `dq_sem_cvss_v31` de `dq_apenas_cvss_secundario`.
 
+## Job DAB validado (8 tasks em serverless)
+
+Execução idempotente final `990590794944275` concluída com **Succeeded** em todas as 8 tarefas (`6 min 21 s`, **0 linhas modificadas na Silver** nas versões Delta 15, 16 e 17), além da execução de backfill controlado `624739032543459` (8/8 `Succeeded`) e da verificação final `164491093382460` com `ASSERT_TRUE` na Gold (8/8 `Succeeded`):
+
+- **Bronze (em paralelo):** `bronze_critical`, `bronze_high`, `bronze_medium` (com fallback automático para modo público da NVD caso o secret scope não exista no workspace de teste)
+- **Silver (encadeadas contra `ConcurrentAppendException`):** `silver_critical` -> `silver_high` -> `silver_medium`
+- **Gold (6 tabelas + reconciliação com `ASSERT_TRUE`):** `gold_risco_cves`
+- **ML / MLflow + Unity Catalog (`ml_priorizacao_risco`):** `cves_features_ml`, `cves_priorizacao_risco`, `ml_ablacao_experimentos`, `ml_calibracao` e modelo `cyber_risk.gold.modelo_triagem_cve_dia0`
+
 ## Principais resultados e insights de 2026 (dados até 04/12/2026)
 
 ### Conferências entre camadas
@@ -96,36 +139,27 @@ Como extensão opcional ao núcleo medalhão (desativável via `--params rodar_m
 - **Amostra pequena de CISA KEV no teste:** há apenas 20 falhas CISA KEV no recorte Out-Dez/2026; por isso, a taxa de captura de KEV é reportada como validação operacional complementar (sempre com denominador explícito), nunca como alvo de treino.
 - **Escolha de cenário no teste:** a seleção do modelo de produção entre os 6 cenários da ablação foi feita no próprio teste temporal Out-Dez/2026 (sem validação separada), então as métricas do ML devem ser lidas como estimativa levemente otimista.
 
-## Job DAB validado (8 tasks em serverless)
-
-Execução idempotente final `990590794944275` concluída com **Succeeded** em todas as 8 tarefas (`6 min 21 s`, **0 linhas modificadas na Silver** nas versões Delta 15, 16 e 17), além da execução de backfill controlado `624739032543459` (8/8 `Succeeded`):
-
-- **Bronze (em paralelo):** `bronze_critical`, `bronze_high`, `bronze_medium` (com fallback automático para modo público da NVD caso o secret scope não exista no workspace de teste)
-- **Silver (encadeadas contra `ConcurrentAppendException`):** `silver_critical` -> `silver_high` -> `silver_medium`
-- **Gold (6 tabelas + reconciliação):** `gold_risco_cves`
-- **ML / MLflow + Unity Catalog (`ml_priorizacao_risco`):** `cves_features_ml`, `cves_priorizacao_risco`, `ml_ablacao_experimentos`, `ml_calibracao` e modelo `cyber_risk.gold.modelo_triagem_cve_dia0`
-
 ## Dashboard Databricks (versionado no DAB)
 
-O painel `Cyber Risk Lakehouse: Panorama 2026 (NVD & MLflow)` está versionado como código em [dashboards/cyber_risk_dashboard.lvdash.json](dashboards/cyber_risk_dashboard.lvdash.json) e implantado automaticamente pelo bundle em [resources/cyber_risk_dashboard.dashboard.yml](resources/cyber_risk_dashboard.dashboard.yml) usando lookup dinâmico do SQL Warehouse (`Serverless Starter Warehouse`). Como o Databricks Free Edition restringe o link publicado ao workspace autenticado, abaixo estão as 4 páginas renderizadas do dashboard (além do filtro global de `Severidade CVSS`):
+O painel `Cyber Risk Lakehouse: Panorama 2026 (NVD & MLflow)` está versionado em [dashboards/cyber_risk_dashboard.lvdash.json](dashboards/cyber_risk_dashboard.lvdash.json) e implantado via DAB em [resources/cyber_risk_dashboard.dashboard.yml](resources/cyber_risk_dashboard.dashboard.yml). Como o Databricks Free Edition restringe o link publicado ao workspace autenticado, abaixo estão as 4 páginas renderizadas:
 
 ### Página 1: Panorama Executivo 2026
-4 KPIs anuais, evolução mensal por severidade com marcador da fila CVSS da NIST (~102 dias), gráfico de rosca da distribuição por severidade, gráfico de área mensal de CISA KEV, perfil de exposição operacional, matriz de risco (`attack_vector` x `privileges_required`), Top 10 CWEs e tabela detalhada.
+KPIs anuais, evolução mensal com marcador da fila CVSS da NIST, distribuição por severidade, curva CISA KEV, matriz de exposição operacional e Top 10 CWEs.
 
 ![Panorama Executivo 2026](docs/images/01_panorama_executivo.png)
 
 ### Página 2: Priorização ML (MLflow)
-Filtro temporal (`teste_out_dez` vs `treino_jan_set`), 3 KPIs da fila `P1 - Urgente`, curva de ganho acumulado por decil (`10%` a `100%`), gráfico 100% empilhado do mix real de severidade por faixa ML, tabela clicável Top 50 com fornecedor CPE e **Fatores de Risco (Top Tokens)**, matriz de triagem e resumo metodológico.
+Triagem calibrada no Dia 0 com filtro temporal, curva de ganho acumulado por decil, mix 100% empilhado por faixa ML, Top 50 CVEs clicáveis com explicabilidade local e estudo de ablação.
 
 ![Priorização ML (MLflow)](docs/images/02_priorizacao_ml.png)
 
 ### Página 3: Operações e Threat Hunting
-Filtro de alerta CISA KEV, 3 KPIs operacionais, Top 10 fornecedores CPE 2.3 em gráfico e tabela de superfície de ataque, gráfico de rosca `CRITICAL` vs `Ponto cego` e fila acionável com todas as 80 falhas CISA KEV clicáveis para a NVD.
+Superfície de ataque dos Top 10 fornecedores CPE 2.3, divisão `CRITICAL` vs `Ponto cego` e fila acionável das 80 falhas CISA KEV clicáveis para a NVD.
 
 ![Operações e Threat Hunting](docs/images/03_threat_hunting.png)
 
 ### Página 4: Data Quality e Observabilidade
-4 KPIs de retenção, cobertura CWE/CPE e SLA NIST, funil de reconciliação Bronze -> Silver -> Gold, auditoria das regras de Data Quality e monitoramento de **drift de probabilidades do modelo** (`1. Treino (Jan-Set)` vs `2. Teste (Out-Dez)`).
+Funil de reconciliação Bronze -> Silver -> Gold (100% de retenção), cobertura CWE/CPE, auditoria das regras de Data Quality e monitoramento de drift do modelo.
 
 ![Data Quality e Observabilidade](docs/images/04_observabilidade.png)
 
@@ -145,7 +179,7 @@ cyber-risk-lakehouse/
 │   ├── 00_validate_nvd_api.py             # Teste de conectividade com Databricks Secrets
 │   ├── 01_bronze_ingestao_cves.py         # Ingestão parametrizada NVD com snapshots imutáveis + Auto Loader
 │   ├── 02_silver_merge_cves.py            # Contrato Silver, CPE 2.3, sinais Dia 0, 6 regras de DQ e MERGE com CDF
-│   ├── 03_gold_risk_marts.sql             # 6 tabelas Gold (marts, Threat Hunting e observabilidade) + reconciliação
+│   ├── 03_gold_risk_marts.sql             # 6 tabelas Gold (marts, Threat Hunting e observabilidade) + ASSERT_TRUE
 │   └── 04_ml_risk_prioritization.py       # Feature Engineering Dia 0, ablação, calibração, Bootstrap e registro UC
 ├── sql/
 │   └── 01_qualidade_e_reconciliacao.sql   # Consultas de auditoria ponta a ponta e curva de ganho acumulado
@@ -165,40 +199,6 @@ cyber-risk-lakehouse/
 ├── requirements-dev.txt                   # Dependências de qualidade com versões fixadas
 └── .gitignore
 ```
-
-## Como reproduzir
-
-1. Autentique na CLI do Databricks com OAuth:
-   ```bash
-   databricks auth login --host https://<seu-workspace>.cloud.databricks.com --profile dev
-   ```
-2. **(Opcional, recomendado)** Salve sua chave pessoal gratuita da NIST direto no Databricks Secret Scope (nunca em arquivos). Caso o scope não exista, a ingestão faz fallback automático para o modo público da API NVD (mais lento, com pausa de 6,5 s entre chamadas):
-   ```bash
-   databricks secrets create-scope cyber-risk -p dev
-   databricks secrets put-secret cyber-risk nvd_api_key -p dev
-   ```
-3. Crie o catálogo e os volumes executando [src/00_setup_unity_catalog.sql](src/00_setup_unity_catalog.sql).
-4. Valide e publique o bundle *(se o SQL Warehouse do seu workspace não se chamar `Serverless Starter Warehouse`, ajuste o nome em `databricks.yml` em `variables.warehouse_id.lookup.warehouse`)*:
-   ```bash
-   databricks bundle validate --strict -p dev
-   databricks bundle deploy -p dev
-   ```
-5. Rode a primeira carga extraindo da API e, nas execuções seguintes, use o padrão sem reextrair:
-   ```bash
-   # Primeira carga com extração das APIs
-   databricks bundle run pipeline_risco_cibernetico -p dev --params ano=2026,extrair=sim
-
-   # Reprocessamento idempotente usando os arquivos já salvos na Landing
-   databricks bundle run pipeline_risco_cibernetico -p dev
-
-   # Opcional: executar apenas o núcleo Bronze -> Silver -> Gold (pulando a extensão de ML)
-   databricks bundle run pipeline_risco_cibernetico -p dev --params rodar_ml=nao
-   ```
-6. Validação local (segurança e testes unitários):
-   ```bash
-   python scripts/validate_repository.py
-   python -m unittest discover -s tests -v
-   ```
 
 ## Fontes e atribuição
 
