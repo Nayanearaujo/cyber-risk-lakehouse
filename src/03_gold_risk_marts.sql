@@ -265,7 +265,7 @@ ORDER BY c.ordem;
 -- COMMAND ----------
 
 -- MAGIC %md
--- MAGIC ## 7 · Conferência conjunta das quatro Gold contra a Silver
+-- MAGIC ## 7 · Conferência conjunta das quatro Gold contra a Silver (falha o Job se divergir)
 
 -- COMMAND ----------
 
@@ -299,16 +299,23 @@ SELECT
     v.total AS gold_por_vetor,
     vd.total AS gold_por_vendor,
     v.soma_pct AS soma_pct_vetor,
-    CASE
-        WHEN s.total > 0
-         AND s.total = m.total
-         AND s.total = c.total
-         AND s.total = v.total
-         AND s.total = vd.total
-         AND ABS(v.soma_pct - 100.00) <= 0.005 * v.grupos
-        THEN 'OK'
-        ELSE 'REVISAR'
-    END AS status
+    ASSERT_TRUE(
+        s.total > 0
+        AND s.total = m.total
+        AND s.total = c.total
+        AND s.total = v.total
+        AND s.total = vd.total
+        AND ABS(v.soma_pct - 100.00) <= 0.005 * v.grupos,
+        CONCAT(
+            'Reconciliação Gold x Silver falhou: silver=', CAST(s.total AS STRING),
+            ', mes=', CAST(m.total AS STRING),
+            ', cwe=', CAST(c.total AS STRING),
+            ', vetor=', CAST(v.total AS STRING),
+            ', vendor=', CAST(vd.total AS STRING),
+            ', soma_pct=', CAST(v.soma_pct AS STRING)
+        )
+    ) AS validacao_ok,
+    'OK' AS status
 FROM silver s
 CROSS JOIN gold_mes m
 CROSS JOIN gold_cwe c

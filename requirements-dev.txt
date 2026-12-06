@@ -1,4 +1,4 @@
-PyYAML>=6.0
-jsonschema>=4.23.0
-ruff>=0.8.0
-sqlfluff>=3.2.0
+PyYAML==6.0.4
+jsonschema==4.26.0
+ruff==0.17.6
+sqlfluff==4.6.0

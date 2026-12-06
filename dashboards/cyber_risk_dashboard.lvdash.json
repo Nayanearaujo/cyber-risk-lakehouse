@@ -370,7 +370,7 @@
                 "showTitle": true,
                 "title": "Total de CVEs (2026)",
                 "showDescription": true,
-                "description": "Acumulado Jan a Dez/2026"
+                "description": "Jan a 04/12/2026 (Dez parcial)"
               }
             }
           },
@@ -676,6 +676,7 @@
                 },
                 "x": {
                   "scale": { "type": "quantitative" },
+                  "axis": { "title": "Quantidade de CVEs" },
                   "displayName": "Quantidade de CVEs",
                   "fields": [
                     { "fieldName": "sum(total_cves)", "displayName": "Total" },
