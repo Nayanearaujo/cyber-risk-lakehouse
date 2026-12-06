@@ -13,7 +13,22 @@ Lakehouse de risco cibernético construído no Databricks Free Edition com dados
 
 ## Pergunta de negócio
 
-*Qual é o panorama atual das vulnerabilidades `CRITICAL`, `HIGH` e `MEDIUM` publicadas pela NVD em 2026, quais fraquezas técnicas (`CWE`) e vetores de ataque concentram o maior risco explorável sem autenticação (inclusive falhas já exploradas no CISA KEV) e como priorizar automaticamente novas CVEs antes da pontuação CVSS final?*
+*Qual é o panorama atual das vulnerabilidades `CRITICAL`, `HIGH` e `MEDIUM` publicadas pela NVD em 2026, quais fraquezas técnicas (`CWE`) e vetores de ataque concentram o maior risco explorável sem autenticação (inclusive falhas já exploradas no CISA KEV) e como priorizar novas CVEs já no Dia 0, antes da pontuação CVSS final?*
+
+## Mapa de evidências (requisitos da entrega)
+
+| # | Requisito | Onde conferir |
+|---|---|---|
+| 1 | Catálogo, schemas e volumes | [src/00_setup_unity_catalog.sql](src/00_setup_unity_catalog.sql) + [docs/ARQUITETURA.md](docs/ARQUITETURA.md) |
+| 2 | Extração para Landing conferida contra API | [src/01_bronze_ingestao_cves.py](src/01_bronze_ingestao_cves.py) + [docs/VALIDACAO.md](docs/VALIDACAO.md) (§1: 36/36 arquivos = 15.473) |
+| 3 | Bronze parametrizada (widget `severidade`) | [src/01_bronze_ingestao_cves.py](src/01_bronze_ingestao_cves.py) + [resources/cyber_risk_pipeline.job.yml](resources/cyber_risk_pipeline.job.yml) |
+| 4 | Silver com contrato, `COMMENT` e `MERGE` idempotente | [src/02_silver_merge_cves.py](src/02_silver_merge_cves.py) + [docs/VALIDACAO.md](docs/VALIDACAO.md) (§2: `DESCRIBE HISTORY` 0/0 + print) |
+| 5 | Pelo menos 3 regras de Data Quality do dado real | [src/02_silver_merge_cves.py](src/02_silver_merge_cves.py) + [docs/DADOS.md](docs/DADOS.md) (§3: 6 regras, 783 e 1.720 reais) |
+| 6 | Pelo menos 2 tabelas Gold com conferência | [src/03_gold_risk_marts.sql](src/03_gold_risk_marts.sql) (6 tabelas + `ASSERT_TRUE` que falha o Job se divergir) + [docs/VALIDACAO.md](docs/VALIDACAO.md) (§3) |
+| 7 | Repositório com commits incrementais | Histórico Git em `main` (30+ commits por etapa) + tag `v1.0-entrega` |
+| 8 | Job no bundle DAB com execução completa | [databricks.yml](databricks.yml) + [resources/cyber_risk_pipeline.job.yml](resources/cyber_risk_pipeline.job.yml) + [docs/VALIDACAO.md](docs/VALIDACAO.md) (prints 8/8 verdes) |
+| 9 | README com grão, chave, versão e escopo | Seção [Decisões de engenharia](#decisões-de-engenharia-grão-chave-versão-e-escopo) abaixo + [docs/DADOS.md](docs/DADOS.md) |
+| 10 | Chave fora do repositório e do histórico | Databricks Secrets (`cyber-risk`) + [scripts/validate_repository.py](scripts/validate_repository.py) + CI em [.github/workflows/validate.yml](.github/workflows/validate.yml) |
 
 ## Arquitetura do pipeline
 
@@ -68,7 +83,17 @@ Detalhes completos em [docs/ARQUITETURA.md](docs/ARQUITETURA.md), [docs/DADOS.md
 - **Olhar só para `CRITICAL` gera ponto cego:** 35 das 80 vulnerabilidades ativamente exploradas (CISA KEV) têm severidade `HIGH` (26) ou `MEDIUM` (9).
 - **Fraquezas técnicas e fornecedores de maior impacto:** `CWE-74` (Injection, 239 `CRITICAL`, média 9,00), `CWE-89` (SQL Injection, 163 `CRITICAL`) e `CWE-78` (OS Command Injection, 94 `CRITICAL`, 5 CISA KEV) lideram em severidade; nos registros CPE 2.3, `ibm` (97), `microsoft` (76, 4 KEV) e `mozilla` (75, 98,2% remoto sem login) lideram em `CRITICAL`.
 - **Regras de Data Quality nascidas do dado real (6 regras):** 1.720 CVEs (11,1%) publicadas em 2026 possuem ID de ano anterior (embargo coordenado válido, preservadas com `dq_divulgacao_tardia = true`), e 783 (5,1%) não tinham nenhum CWE específico no array (`NVD-CWE-Other`/`noinfo`), normalizadas sem perda de linha.
-- **Modelo calibrado de priorização no Dia 0 (MLflow + Unity Catalog):** auditado empiricamente contra CVEs `Awaiting Analysis`/`Received` (usando apenas sinais disponíveis na publicação: descrição, CNA, `vendor_cna_dia0` via `affected`, CWE, URLs brutas e `defasagem_anos`; excluindo CVSS, CPE e tags pós-análise da NIST). Com Bayesian Target Encoding out-of-fold, calibração sigmoide e registro no Unity Catalog (`cyber_risk.gold.modelo_triagem_cve_dia0`), atingiu **`ROC AUC = 0,8467`** (IC 95%: `[0,8126 ; 0,8754]`), **`PR AUC = 0,3841` (4,07x a prevalência de 9,4%)**, **`Precision@50 = 54,0%`** e **`Brier Score = 0,0741`**, resultado estatisticamente equivalente ao modelo de referência com CPE pós-análise (`0,8455` / `0,3818`, diferença dentro do IC 95%), sem depender da fila da NIST. No Top 10% do backlog (159 CVEs), captura **45,3% das `CRITICAL`** e **10 de 20 CISA KEV (50,0%)**; na fila calibrada **`P1 - Urgente` (`prob >= 30%`, definida como ~2x a prevalência do treino de 15,4%)**, captura **12 de 20 CISA KEV (60,0%)** do trimestre com explicabilidade linha a linha (`fatores_risco_top_tokens`).
+
+### Extensão: priorização no Dia 0 (MLflow + Unity Catalog)
+
+Como extensão opcional ao núcleo medalhão (desativável via `--params rodar_ml=nao`), construímos um modelo calibrado de triagem treinado **apenas com sinais disponíveis na publicação inicial (Dia 0)**, excluindo CVSS, CPE e tags pós-análise da NIST. No teste temporal Out-Dez/2026, o modelo registrado em `cyber_risk.gold.modelo_triagem_cve_dia0` atingiu **`PR AUC = 0,3841`** (`4,07x` a prevalência de `9,4%`) e **`ROC AUC = 0,8467`**, desempenho estatisticamente equivalente ao cenário com CPE pós-análise, sem aguardar a fila média de ~101,6 dias da NIST. A auditoria empírica Dia 0, o estudo de ablação de 6 cenários, os intervalos de confiança Bootstrap 95% e a curva de calibração estão detalhados em [docs/VALIDACAO.md](docs/VALIDACAO.md) (§5).
+
+## Limitações conhecidas
+
+- **Recorte de dados:** cobre apenas CVEs publicadas em 2026 (dezembro parcial até 04/12/2026) e já classificadas em CVSS v3.1 (`CRITICAL`, `HIGH` ou `MEDIUM`); CVEs ainda sem nota CVSS não entram na coleta atual.
+- **Dependência temporal em `status_maturidade_dado`:** a tabela Gold `cves_por_mes` usa `CURRENT_DATE()` para classificar meses recentes na janela de fila da NIST (`<= 105 dias`), portanto o rótulo varia conforme o dia da execução.
+- **Snapshot atual no ML:** embora o modelo Dia 0 exclua campos pós-análise (`CPE`, tags de referência e CVSS), o treino e o teste usam o snapshot mais recente da Silver em vez de snapshots históricos capturados no exato minuto da publicação.
+- **Amostra pequena de CISA KEV no teste:** há apenas 20 falhas CISA KEV no recorte Out-Dez/2026; por isso, a taxa de captura de KEV é reportada como validação operacional complementar (sempre com denominador explícito), nunca como alvo de treino.
 
 ## Job DAB validado (8 tasks em serverless)
 
@@ -132,8 +157,11 @@ cyber-risk-lakehouse/
 │   └── validate_repository.py             # Validação estática de segurança (zero segredos), DAB e dashboard
 ├── tests/
 │   └── test_pipeline_rules.py             # 9 testes unitários locais (regras de DQ, CPE, snapshots, Gold e ML)
-├── .github/workflows/validate.yml         # CI automático no GitHub Actions
-├── requirements-dev.txt
+├── .github/workflows/validate.yml         # CI automático em Python 3.12 (ruff, sqlfluff, schema DAB, testes)
+├── LICENSE                                # Licença MIT
+├── pyproject.toml                         # Configuração do linter Python (ruff)
+├── .sqlfluff                              # Configuração do linter SQL Databricks (sqlfluff)
+├── requirements-dev.txt                   # Dependências de qualidade com versões fixadas
 └── .gitignore
 ```
 
