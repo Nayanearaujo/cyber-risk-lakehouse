@@ -9,7 +9,7 @@
 ![DABs](https://img.shields.io/badge/Databricks_Asset_Bundles-IaC-21918C?style=flat)
 ![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-CI-2088FF?style=flat&logo=githubactions&logoColor=white)
 
-Lakehouse de risco cibernético construído no Databricks Free Edition com dados públicos de vulnerabilidades (CVEs) da API NVD / NIST v2. O projeto implementa arquitetura medalhão completa no Unity Catalog (`cyber_risk`), gestão segura de credenciais com Databricks Secrets, regras de Data Quality desenhadas a partir do dado real de 2026, orquestração como código com Databricks Asset Bundles (DABs), testes automatizados no GitHub Actions e uma extensão de Feature Engineering + baseline interpretável no MLflow.
+Lakehouse de risco cibernético construído no Databricks Free Edition com dados públicos de vulnerabilidades (CVEs) da API NVD / NIST v2. O projeto implementa arquitetura medalhão completa no Unity Catalog (`cyber_risk`), gestão segura de credenciais com Databricks Secrets, regras de Data Quality desenhadas a partir do dado real de 2026, orquestração como código com Databricks Asset Bundles (DABs), testes automatizados no GitHub Actions e uma extensão opcional de priorização no Dia 0 com MLflow.
 
 ## Pergunta de negócio
 
@@ -25,7 +25,7 @@ Lakehouse de risco cibernético construído no Databricks Free Edition com dados
 | 4 | Silver com contrato, `COMMENT` e `MERGE` idempotente | [src/02_silver_merge_cves.py](src/02_silver_merge_cves.py) + [docs/VALIDACAO.md](docs/VALIDACAO.md) (§2: `DESCRIBE HISTORY` 0/0 + print) |
 | 5 | Pelo menos 3 regras de Data Quality do dado real | [src/02_silver_merge_cves.py](src/02_silver_merge_cves.py) + [docs/DADOS.md](docs/DADOS.md) (§3: 6 regras, 783 e 1.720 reais) |
 | 6 | Pelo menos 2 tabelas Gold com conferência | [src/03_gold_risk_marts.sql](src/03_gold_risk_marts.sql) (6 tabelas + `ASSERT_TRUE` que falha o Job se divergir) + [docs/VALIDACAO.md](docs/VALIDACAO.md) (§3) |
-| 7 | Repositório com commits incrementais | Histórico Git em `main` (30+ commits por etapa) + tag `v1.0-entrega` |
+| 7 | Repositório com commits incrementais | Histórico Git em `main` (33 commits incrementais por etapa) + tag `v1.0-entrega` |
 | 8 | Job no bundle DAB com execução completa | [databricks.yml](databricks.yml) + [resources/cyber_risk_pipeline.job.yml](resources/cyber_risk_pipeline.job.yml) + [docs/VALIDACAO.md](docs/VALIDACAO.md) (prints 8/8 verdes) |
 | 9 | README com grão, chave, versão e escopo | Seção [Decisões de engenharia](#decisões-de-engenharia-grão-chave-versão-e-escopo) abaixo + [docs/DADOS.md](docs/DADOS.md) |
 | 10 | Chave fora do repositório e do histórico | Databricks Secrets (`cyber-risk`) + [scripts/validate_repository.py](scripts/validate_repository.py) + CI em [.github/workflows/validate.yml](.github/workflows/validate.yml) |
@@ -66,7 +66,7 @@ Detalhes completos em [docs/ARQUITETURA.md](docs/ARQUITETURA.md), [docs/DADOS.md
 - **Decisão de escopo:** todas as 15.473 CVEs da Bronze permanecem na Silver com `vuln_status` preservado (`Analyzed`, `Modified`, `Deferred`, `Undergoing Analysis`, `Awaiting Analysis`, `Received`). Filtros analíticos (`vuln_status NOT IN ('Rejected', 'Disputed')`) acontecem na Gold.
 - **Priorização de CVSS:** quase metade da base (7.604 CVEs) traz múltiplas métricas CVSS v3.1 (`Primary` da NIST e `Secondary` da CNA). A Silver prioriza `Primary` de forma determinística e separa `dq_sem_cvss_v31` de `dq_apenas_cvss_secundario`.
 
-## Principais resultados e insights de 2026 (04/12/2026)
+## Principais resultados e insights de 2026 (dados até 04/12/2026)
 
 ### Conferências entre camadas
 
@@ -137,7 +137,7 @@ cyber-risk-lakehouse/
 │   └── cyber_risk_dashboard.lvdash.json   # Dashboard Databricks de 4 páginas (Executivo, ML, SecOps e Observabilidade)
 ├── resources/
 │   ├── cyber_risk_dashboard.dashboard.yml # Recurso DAB do dashboard (lookup dinâmico de warehouse)
-│   └── cyber_risk_pipeline.job.yml        # Job pipeline_risco_cibernetico (8 tasks, ano, extrair e backfill_contrato)
+│   └── cyber_risk_pipeline.job.yml        # Job pipeline_risco_cibernetico (8 tasks, ano, extrair, backfill_contrato e rodar_ml)
 ├── src/
 │   ├── pipeline_rules.py                  # Módulo Python puro compartilhado entre notebooks e testes unitários
 │   ├── 00_setup_unity_catalog.sql         # Catálogo cyber_risk, schemas e volumes
@@ -149,10 +149,10 @@ cyber-risk-lakehouse/
 ├── sql/
 │   └── 01_qualidade_e_reconciliacao.sql   # Consultas de auditoria ponta a ponta e curva de ganho acumulado
 ├── docs/
-│   ├── images/                            # Prints em alta resolução das 4 páginas do Dashboard Databricks
+│   ├── images/                            # 7 prints recortados (4 do dashboard, 2 do Job 8/8 verde e 1 do DESCRIBE HISTORY)
 │   ├── ARQUITETURA.md                     # Decisões técnicas, DAG e segurança
 │   ├── DADOS.md                           # Contratos, regras de DQ e limitações
-│   └── VALIDACAO.md                       # Evidências numéricas da execução de 04/12/2026
+│   └── VALIDACAO.md                       # Evidências numéricas e visuais das execuções de 04-05/12/2026
 ├── scripts/
 │   └── validate_repository.py             # Validação estática de segurança (zero segredos), DAB e dashboard
 ├── tests/
@@ -171,13 +171,13 @@ cyber-risk-lakehouse/
    ```bash
    databricks auth login --host https://<seu-workspace>.cloud.databricks.com --profile dev
    ```
-2. Salve sua chave pessoal gratuita da NIST direto no Databricks Secret Scope (nunca em arquivos):
+2. **(Opcional, recomendado)** Salve sua chave pessoal gratuita da NIST direto no Databricks Secret Scope (nunca em arquivos). Caso o scope não exista, a ingestão faz fallback automático para o modo público da API NVD (mais lento, com pausa de 6,5 s entre chamadas):
    ```bash
    databricks secrets create-scope cyber-risk -p dev
    databricks secrets put-secret cyber-risk nvd_api_key -p dev
    ```
 3. Crie o catálogo e os volumes executando [src/00_setup_unity_catalog.sql](src/00_setup_unity_catalog.sql).
-4. Valide e publique o bundle:
+4. Valide e publique o bundle *(se o SQL Warehouse do seu workspace não se chamar `Serverless Starter Warehouse`, ajuste o nome em `databricks.yml` em `variables.warehouse_id.lookup.warehouse`)*:
    ```bash
    databricks bundle validate --strict -p dev
    databricks bundle deploy -p dev
