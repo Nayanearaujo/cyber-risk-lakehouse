@@ -25,7 +25,7 @@ Lakehouse de risco cibernético construído no Databricks Free Edition com dados
 | 4 | Silver com contrato, `COMMENT` e `MERGE` idempotente | [src/02_silver_merge_cves.py](src/02_silver_merge_cves.py) + [docs/VALIDACAO.md](docs/VALIDACAO.md) (§2: `DESCRIBE HISTORY` 0/0 + print) |
 | 5 | Pelo menos 3 regras de Data Quality do dado real | [src/02_silver_merge_cves.py](src/02_silver_merge_cves.py) + [docs/DADOS.md](docs/DADOS.md) (§3: 6 regras, 783 e 1.720 reais) |
 | 6 | Pelo menos 2 tabelas Gold com conferência | [src/03_gold_risk_marts.sql](src/03_gold_risk_marts.sql) (6 tabelas + `ASSERT_TRUE` que falha o Job se divergir) + [docs/VALIDACAO.md](docs/VALIDACAO.md) (§3) |
-| 7 | Repositório com commits incrementais | Histórico Git em `main` (33 commits incrementais por etapa) + tag `v1.0-entrega` |
+| 7 | Repositório com commits incrementais | Histórico Git em `main` (commits incrementais por etapa) + tag `v1.0-entrega` |
 | 8 | Job no bundle DAB com execução completa | [databricks.yml](databricks.yml) + [resources/cyber_risk_pipeline.job.yml](resources/cyber_risk_pipeline.job.yml) + [docs/VALIDACAO.md](docs/VALIDACAO.md) (prints 8/8 verdes) |
 | 9 | README com grão, chave, versão e escopo | Seção [Decisões de engenharia](#decisões-de-engenharia-grão-chave-versão-e-escopo) abaixo + [docs/DADOS.md](docs/DADOS.md) |
 | 10 | Chave fora do repositório e do histórico | Databricks Secrets (`cyber-risk`) + [scripts/validate_repository.py](scripts/validate_repository.py) + CI em [.github/workflows/validate.yml](.github/workflows/validate.yml) |
