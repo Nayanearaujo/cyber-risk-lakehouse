@@ -94,6 +94,7 @@ Como extensão opcional ao núcleo medalhão (desativável via `--params rodar_m
 - **Dependência temporal em `status_maturidade_dado`:** a tabela Gold `cves_por_mes` usa `CURRENT_DATE()` para classificar meses recentes na janela de fila da NIST (`<= 105 dias`), portanto o rótulo varia conforme o dia da execução.
 - **Snapshot atual no ML:** embora o modelo Dia 0 exclua campos pós-análise (`CPE`, tags de referência e CVSS), o treino e o teste usam o snapshot mais recente da Silver em vez de snapshots históricos capturados no exato minuto da publicação.
 - **Amostra pequena de CISA KEV no teste:** há apenas 20 falhas CISA KEV no recorte Out-Dez/2026; por isso, a taxa de captura de KEV é reportada como validação operacional complementar (sempre com denominador explícito), nunca como alvo de treino.
+- **Escolha de cenário no teste:** a seleção do modelo de produção entre os 6 cenários da ablação foi feita no próprio teste temporal Out-Dez/2026 (sem validação separada), então as métricas do ML devem ser lidas como estimativa levemente otimista.
 
 ## Job DAB validado (8 tasks em serverless)
 

@@ -136,6 +136,12 @@ O modelo **estritamente Dia 0** alcançou desempenho estatisticamente equivalent
 
 Curva de calibração (`cyber_risk.gold.ml_calibracao`): `0-5%` (previsto 2,4% vs real 0,7%), `5-12%` (8,2% vs 5,2%), `12-25%` (17,8% vs 9,9%), `25-45%` (33,9% vs 19,3%) e `45-100%` (57,0% vs 48,3%).
 
+### Limitações metodológicas e escolha do modelo
+
+- **Seleção de cenário no teste temporal:** a comparação entre os 6 cenários da ablação e a escolha do modelo de produção foram feitas no mesmo recorte temporal Out-Dez/2026 em que as métricas são reportadas, sem um conjunto de validação separado. Por isso, os valores do modelo escolhido podem estar levemente otimistas. Os intervalos de confiança de bootstrap (95%) mostram a incerteza de amostragem, mas não corrigem esse efeito de seleção.
+- **Validação interna ao treino:** o target encoding out-of-fold e a calibração sigmoide (`cv=5`) usam divisão aleatória dentro do treino (Jan-Set), sem respeitar a ordem temporal entre os meses. Isso não carrega informação do teste, mas é menos rigoroso do que uma validação temporal interna, que fica como próximo passo.
+- **Por que Regressão Logística com TF-IDF:** o objetivo é triagem explicável: para cada CVE, o analista de segurança precisa ver os fatores que levaram ao score (`fatores_risco_top_tokens`), calculados direto pela contribuição `valor x coeficiente`. Com poucos positivos de CISA KEV (20 no teste) e uma base de 15 mil CVEs, um modelo mais complexo traria pouco ganho comprovável e perderia a interpretabilidade. Um modelo de árvore (como LightGBM) é o próximo passo natural, e a ablação e as métricas de top-K já deixam um baseline para compará-lo.
+
 ## 6. Onde travou e como foi resolvido
 
 1. **Erro `400 Bad Request` da Cloudflare na primeira chamada à NVD:** ao colar a chave no prompt oculto do PowerShell no Windows (`databricks secrets put-secret`), um caractere de controle extra acabou salvo junto do segredo (tamanho 37 em vez de 36). A solução foi validar e extrair o padrão UUID de 36 caracteres direto no código de leitura do secret (sem nunca exibir a chave), resolvendo o erro definitivamente.
