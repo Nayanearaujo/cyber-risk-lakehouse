@@ -7,9 +7,11 @@
 ![Unity Catalog](https://img.shields.io/badge/Unity_Catalog-Governan%C3%A7a-1B3139?style=flat)
 ![MLflow](https://img.shields.io/badge/MLflow-Tracking-0194E2?style=flat&logo=mlflow&logoColor=white)
 ![DABs](https://img.shields.io/badge/Databricks_Asset_Bundles-IaC-21918C?style=flat)
-![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-CI-2088FF?style=flat&logo=githubactions&logoColor=white)
+[![Validar repositório](https://github.com/Nayanearaujo/cyber-risk-lakehouse/actions/workflows/validate.yml/badge.svg)](https://github.com/Nayanearaujo/cyber-risk-lakehouse/actions/workflows/validate.yml)
 
 Lakehouse de risco cibernético construído no Databricks Free Edition com dados públicos de vulnerabilidades (CVEs) da API NVD / NIST v2. O projeto implementa arquitetura medalhão completa no Unity Catalog (`cyber_risk`), gestão segura de credenciais com Databricks Secrets, regras de Data Quality desenhadas a partir do dado real de 2026, orquestração como código com Databricks Asset Bundles (DABs), testes automatizados no GitHub Actions e uma extensão opcional de priorização no Dia 0 com MLflow.
+
+**Links rápidos:** [Relatório interativo & Dashboards (GitHub Pages)](https://nayanearaujo.github.io/cyber-risk-lakehouse/) · [Pipeline CI (GitHub Actions)](https://github.com/Nayanearaujo/cyber-risk-lakehouse/actions) · [Evidências e Validação](docs/VALIDACAO.md) · [Arquitetura](docs/ARQUITETURA.md) · [Contratos e DQ](docs/DADOS.md) · [Tag `v1.0-entrega`](https://github.com/Nayanearaujo/cyber-risk-lakehouse/tree/v1.0-entrega)
 
 ## Pergunta de negócio
 
@@ -143,7 +145,7 @@ Como extensão opcional ao núcleo medalhão (desativável via `--params rodar_m
 
 ## Dashboard Databricks (versionado no DAB)
 
-O painel `Cyber Risk Lakehouse: Panorama 2026 (NVD & MLflow)` está versionado em [dashboards/cyber_risk_dashboard.lvdash.json](dashboards/cyber_risk_dashboard.lvdash.json) e implantado via DAB em [resources/cyber_risk_dashboard.dashboard.yml](resources/cyber_risk_dashboard.dashboard.yml). Como o Databricks Free Edition restringe o link publicado ao workspace autenticado, abaixo estão as 4 páginas renderizadas *(também disponíveis com zoom em tela cheia no relatório interativo [docs/index.html](docs/index.html))*:
+O painel `Cyber Risk Lakehouse: Panorama 2026 (NVD & MLflow)` está versionado em [dashboards/cyber_risk_dashboard.lvdash.json](dashboards/cyber_risk_dashboard.lvdash.json) e implantado via DAB em [resources/cyber_risk_dashboard.dashboard.yml](resources/cyber_risk_dashboard.dashboard.yml). Como o Databricks Free Edition restringe o link publicado ao workspace autenticado, abaixo estão as 4 páginas renderizadas *(também disponíveis com zoom em tela cheia no [Relatório interativo (GitHub Pages)](https://nayanearaujo.github.io/cyber-risk-lakehouse/) / [docs/index.html](docs/index.html))*:
 
 ### Página 1: Panorama Executivo 2026
 KPIs anuais, evolução mensal com marcador da fila CVSS da NIST, distribuição por severidade, curva CISA KEV, matriz de exposição operacional e Top 10 CWEs.
