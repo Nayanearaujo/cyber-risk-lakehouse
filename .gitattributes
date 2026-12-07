@@ -2,3 +2,4 @@
 *.yml linguist-detectable=true linguist-language=YAML
 *.yaml linguist-detectable=true linguist-language=YAML
 *.lvdash.json linguist-generated=true
+docs/index.html linguist-documentation

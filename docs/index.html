@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cyber Risk Lakehouse - Relatório Executivo e Técnico (2026)</title>
+  <style>
+    :root {
+      --navy: #0f2942;
+      --navy-dark: #091a2b;
+      --slate: #334155;
+      --muted: #64748b;
+      --bg: #f4f7fb;
+      --card: #ffffff;
+      --border: #dde5ef;
+      --accent: #e15759;
+      --blue: #2563eb;
+      --green: #0f9d58;
+      --green-soft: #ecfdf5;
+      --warn-soft: #fffbeb;
+      --warn-border: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: #0f172a;
+      line-height: 1.55;
+    }
+    .topbar {
+      background: linear-gradient(135deg, var(--navy-dark), var(--navy));
+      color: #ffffff;
+      padding: 2.2rem 1.5rem 2rem;
+      border-bottom: 4px solid var(--accent);
+    }
+    .wrap {
+      max-width: 1180px;
+      margin: 0 auto;
+    }
+    .pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin-bottom: 0.9rem;
+    }
+    .pill {
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.12);
+      border: 1px solid rgba(255,255,255,0.2);
+      color: #e2e8f0;
+    }
+    .pill-ok {
+      background: rgba(16, 185, 129, 0.2);
+      border-color: rgba(16, 185, 129, 0.45);
+      color: #a7f3d0;
+    }
+    .topbar h1 {
+      margin: 0 0 0.45rem;
+      font-size: 2rem;
+      letter-spacing: -0.02em;
+    }
+    .topbar p {
+      margin: 0;
+      max-width: 880px;
+      color: #cbd5e1;
+      font-size: 0.98rem;
+    }
+    .header-actions {
+      margin-top: 1.15rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+    .btn {
+      display: inline-block;
+      text-decoration: none;
+      font-size: 0.88rem;
+      font-weight: 600;
+      padding: 0.5rem 1rem;
+      border-radius: 8px;
+      background: #ffffff;
+      color: var(--navy-dark);
+    }
+    .btn-outline {
+      background: transparent;
+      color: #ffffff;
+      border: 1px solid rgba(255,255,255,0.35);
+    }
+    main {
+      padding: 1.8rem 1.5rem 3rem;
+    }
+    .notice {
+      background: var(--warn-soft);
+      border-left: 4px solid var(--warn-border);
+      padding: 0.9rem 1.15rem;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      color: #78350f;
+      margin-bottom: 1.5rem;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1.6rem;
+    }
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.15rem 1.25rem;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    }
+    .kpi .label {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .kpi .val {
+      font-size: 1.85rem;
+      font-weight: 800;
+      color: var(--navy);
+      margin: 0.25rem 0;
+    }
+    .kpi .sub {
+      font-size: 0.83rem;
+      color: var(--slate);
+    }
+    section {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.6rem 1.75rem;
+      margin-bottom: 1.6rem;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+    }
+    .sec-tag {
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--blue);
+      margin-bottom: 0.25rem;
+    }
+    h2 {
+      margin: 0 0 0.75rem;
+      font-size: 1.35rem;
+      color: var(--navy-dark);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.55rem;
+    }
+    h3 {
+      margin: 1.25rem 0 0.45rem;
+      font-size: 1.05rem;
+      color: var(--navy);
+    }
+    .flow {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 0.8rem;
+      margin: 1rem 0 0.5rem;
+    }
+    .step {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-top: 4px solid var(--navy);
+      border-radius: 10px;
+      padding: 0.9rem 1rem;
+    }
+    .step.bronze { border-top-color: #b45309; }
+    .step.silver { border-top-color: #64748b; }
+    .step.gold { border-top-color: #eab308; }
+    .step.ml { border-top-color: var(--blue); }
+    .step strong { display: block; margin-bottom: 0.25rem; color: var(--navy-dark); }
+    .step small { color: var(--slate); font-size: 0.83rem; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 0.8rem;
+      font-size: 0.89rem;
+    }
+    th, td {
+      padding: 0.65rem 0.75rem;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+    }
+    th {
+      background: #f1f5f9;
+      color: var(--navy-dark);
+      font-weight: 700;
+    }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    tr.highlight { background: var(--green-soft); font-weight: 600; }
+    .insights-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1rem;
+      margin-top: 0.75rem;
+    }
+    .insight-card {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--navy);
+      border-radius: 8px;
+      padding: 1rem 1.1rem;
+    }
+    .insight-card.alert { border-left-color: var(--accent); }
+    .insight-card.ok { border-left-color: var(--green); }
+    .insight-card strong { display: block; margin-bottom: 0.3rem; color: var(--navy-dark); }
+    .insight-card p { margin: 0; font-size: 0.88rem; color: var(--slate); }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin: 0.9rem 0 1rem;
+    }
+    .tab-btn {
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      color: var(--navy);
+      font-weight: 600;
+      font-size: 0.88rem;
+      padding: 0.5rem 0.95rem;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--navy);
+      color: #ffffff;
+      border-color: var(--navy);
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+    .fig-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      background: #ffffff;
+      margin-top: 0.75rem;
+    }
+    .fig-caption {
+      padding: 0.75rem 1rem;
+      background: #f8fafc;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      font-size: 0.88rem;
+      color: var(--slate);
+    }
+    .zoom-hint {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--blue);
+      white-space: nowrap;
+    }
+    .fig-card img {
+      display: block;
+      width: 100%;
+      height: auto;
+      cursor: zoom-in;
+    }
+    .two-col {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 1rem;
+    }
+    code {
+      background: #eef2f7;
+      color: #0f2942;
+      padding: 0.12rem 0.35rem;
+      border-radius: 4px;
+      font-family: "Cascadia Code", Consolas, monospace;
+      font-size: 0.87em;
+    }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.84rem;
+      padding: 1.5rem 1rem 2.5rem;
+    }
+    footer a { color: var(--navy); font-weight: 600; }
+    .lightbox {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(9, 26, 43, 0.92);
+      z-index: 9999;
+      padding: 1.5rem;
+      overflow: auto;
+      cursor: zoom-out;
+    }
+    .lightbox.open { display: flex; flex-direction: column; align-items: center; }
+    .lightbox-bar {
+      position: sticky;
+      top: 0;
+      width: 100%;
+      max-width: 1400px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: #ffffff;
+      margin-bottom: 0.75rem;
+      font-size: 0.9rem;
+    }
+    .lightbox-close {
+      background: #ffffff;
+      color: var(--navy-dark);
+      border: none;
+      border-radius: 6px;
+      padding: 0.4rem 0.85rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .lightbox img {
+      max-width: 100%;
+      height: auto;
+      border-radius: 8px;
+      background: #ffffff;
+      box-shadow: 0 12px 40px rgba(0,0,0,0.45);
+    }
+    .lightbox.zoomed img {
+      max-width: none;
+      width: 2400px;
+      cursor: zoom-out;
+    }
+    @media print {
+      .tabs, .header-actions, .zoom-hint { display: none !important; }
+      .tab-panel { display: block !important; page-break-inside: avoid; }
+      body { background: #ffffff; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap">
+      <div class="pills">
+        <span class="pill">Databricks Free Edition</span>
+        <span class="pill">Unity Catalog · Delta Lake</span>
+        <span class="pill">PySpark Serverless &amp; Spark SQL</span>
+        <span class="pill">Databricks Asset Bundles (IaC)</span>
+        <span class="pill">MLflow + Calibração Dia 0</span>
+        <span class="pill pill-ok">CI Verde · Tag v1.0-entrega</span>
+      </div>
+      <h1>Cyber Risk Lakehouse: Relatório Executivo &amp; Técnico (2026)</h1>
+      <p>Pipeline medalhão completo no Databricks sobre vulnerabilidades (CVEs) da API pública NVD / NIST v2, com governança no Unity Catalog, 6 regras de Data Quality do dado real, reconciliação com <code>ASSERT_TRUE</code>, painel Databricks de 4 páginas e extensão opcional de triagem no Dia 0.</p>
+      <div class="header-actions">
+        <a class="btn" href="https://github.com/Nayanearaujo/cyber-risk-lakehouse" target="_blank" rel="noopener">Abrir Repositório no GitHub</a>
+        <a class="btn btn-outline" href="https://github.com/Nayanearaujo/cyber-risk-lakehouse/actions" target="_blank" rel="noopener">Ver CI Verde (GitHub Actions)</a>
+        <a class="btn btn-outline" href="#dashboards">Ir para os 4 Dashboards</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="notice">
+      <strong>Recorte e transparência metodológica:</strong> dados reais de 2026 (janeiro a 04/12/2026, <code>15.473</code> CVEs já pontuadas em CVSS v3.1 <code>CRITICAL</code>, <code>HIGH</code> e <code>MEDIUM</code>). Meses finais refletem a fila média de análise da NIST (~101,6 dias) e dezembro parcial. Clique em qualquer imagem deste relatório para abrir em tela cheia e dar zoom na resolução original (2800 px).
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="label">CVEs Reconciliadas (2026)</div>
+        <div class="val">15.473</div>
+        <div class="sub">36/36 arquivos = 100% retenção Bronze &rarr; Gold</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Risco Crítico &amp; CISA KEV</div>
+        <div class="val">2.284 / 80</div>
+        <div class="sub">86,9% das CRITICAL e 71,3% das KEV são remotas s/ auth</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Idempotência &amp; Qualidade</div>
+        <div class="val">0 / 0 linhas</div>
+        <div class="sub">Versões Delta 15 a 29 (MERGE) + 6 regras de DQ</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Triagem Dia 0 (MLflow)</div>
+        <div class="val">4,07x lift</div>
+        <div class="sub">PR AUC 0,3841 · ROC AUC 0,8467 · Prec@50 54,0%</div>
+      </div>
+    </div>
+
+    <section>
+      <div class="sec-tag">01 · Arquitetura &amp; Engenharia</div>
+      <h2>Arquitetura Medallion no Unity Catalog (<code>cyber_risk</code>)</h2>
+      <p>Todo o fluxo é declarado como código via <strong>Databricks Asset Bundles</strong> (<code>databricks.yml</code> + <code>resources/</code>), com compute serverless <code>STANDARD</code>, chave da API isolada no <strong>Databricks Secrets</strong> (<code>cyber-risk</code> / <code>nvd_api_key</code> com fallback público de 20 s) e validação automática em Python 3.12 no GitHub Actions.</p>
+      <div class="flow">
+        <div class="step bronze">
+          <strong>Landing + Bronze</strong>
+          <small>1 notebook parametrizado (<code>severidade</code>, <code>ano</code>, <code>extrair</code>), snapshots imutáveis conferidos contra <code>totalResults</code> e Auto Loader (<code>availableNow=True</code>, <code>rescue</code>).</small>
+        </div>
+        <div class="step silver">
+          <strong>Silver (<code>silver.cves</code>)</strong>
+          <small>Contrato explícito com 39 colunas comentadas, <code>PRIMARY KEY</code>, CPE 2.3 (95,55%), 6 regras de DQ e <code>MERGE</code> idempotente com Change Data Feed.</small>
+        </div>
+        <div class="step gold">
+          <strong>Gold (6 tabelas SQL)</strong>
+          <small><code>cves_por_mes</code>, <code>por_cwe</code>, <code>por_vetor</code>, <code>por_vendor</code>, <code>cisa_kev_acao</code> e <code>pipeline_observabilidade</code> + conferência conjunta com <code>ASSERT_TRUE</code>.</small>
+        </div>
+        <div class="step ml">
+          <strong>Extensão ML + Painel</strong>
+          <small>Modelo calibrado Dia 0 no MLflow / Unity Catalog (opcional via <code>rodar_ml=nao</code>) e Dashboard Databricks de 4 páginas versionado no bundle.</small>
+        </div>
+      </div>
+
+      <h3>Reconciliação ponta a ponta entre camadas</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Camada</th>
+            <th class="num">CRITICAL</th>
+            <th class="num">HIGH</th>
+            <th class="num">MEDIUM</th>
+            <th class="num">Total</th>
+            <th>Evidência</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>API NVD (<code>totalResults</code>)</td>
+            <td class="num">2.284</td><td class="num">5.843</td><td class="num">7.346</td><td class="num">15.473</td>
+            <td>36/36 meses conferidos antes de gravar</td>
+          </tr>
+          <tr>
+            <td>Bronze (Auto Loader)</td>
+            <td class="num">2.284</td><td class="num">5.843</td><td class="num">7.346</td><td class="num">15.473</td>
+            <td>0 linhas em <code>_rescued_data</code></td>
+          </tr>
+          <tr>
+            <td>Silver (<code>cyber_risk.silver.cves</code>)</td>
+            <td class="num">2.284</td><td class="num">5.843</td><td class="num">7.346</td><td class="num">15.473</td>
+            <td>0/0 linhas alteradas nas versões Delta 15 a 29</td>
+          </tr>
+          <tr class="highlight">
+            <td>Gold (4 tabelas de grão completo)</td>
+            <td class="num">2.284</td><td class="num">5.843</td><td class="num">7.346</td><td class="num">15.473</td>
+            <td>Retenção 100,00% · <code>ASSERT_TRUE</code> OK</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <div class="sec-tag">02 · Insights de Negócio &amp; Qualidade</div>
+      <h2>Principais descobertas sobre o risco cibernético em 2026</h2>
+      <div class="insights-grid">
+        <div class="insight-card alert">
+          <strong>Concentração extrema sem autenticação</strong>
+          <p>Apenas <strong>32,4%</strong> das CVEs (5.014) são remotas sem login e sem interação, mas concentram <strong>86,9% das CRITICAL</strong> (1.984) e <strong>71,3% das 80 CISA KEV</strong> (57).</p>
+        </div>
+        <div class="insight-card alert">
+          <strong>Ponto cego de olhar só para CRITICAL</strong>
+          <p><strong>35 das 80 falhas CISA KEV (43,8%)</strong> são classificadas como <code>HIGH</code> (26) ou <code>MEDIUM</code> (9). Priorizar só <code>CRITICAL</code> deixaria quase metade das ameaças ativas de fora.</p>
+        </div>
+        <div class="insight-card">
+          <strong>Fraquezas e fornecedores no topo</strong>
+          <p><code>CWE-74</code> (239 CRITICAL), <code>CWE-89</code> (163) e <code>CWE-78</code> (94, 5 KEV) lideram em severidade. No CPE 2.3, <code>ibm</code> (97), <code>microsoft</code> (76, 4 KEV) e <code>mozilla</code> (75) lideram.</p>
+        </div>
+        <div class="insight-card ok">
+          <strong>Data Quality nascido do dado real</strong>
+          <p><strong>1.720 CVEs (11,1%)</strong> têm ID de ano anterior (embargo coordenado válido, preservadas com flag) e <strong>783 (5,1%)</strong> sem CWE específico foram normalizadas sem perda de linha.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="dashboards">
+      <div class="sec-tag">03 · Dashboard Databricks (4 páginas versionadas no DAB)</div>
+      <h2>Painel Interativo Renderizado em Alta Resolução (2800 px)</h2>
+      <p>Use as abas abaixo para navegar pelas 4 páginas do painel <code>Cyber Risk Lakehouse: Panorama 2026 (NVD &amp; MLflow)</code>. Clique em qualquer imagem para ampliar em tela cheia e ativar o zoom real de 2400 px.</p>
+
+      <div class="tabs">
+        <button class="tab-btn active" onclick="showTab('p1', this)">1. Panorama Executivo</button>
+        <button class="tab-btn" onclick="showTab('p2', this)">2. Priorização ML (Dia 0)</button>
+        <button class="tab-btn" onclick="showTab('p3', this)">3. Operações e Threat Hunting</button>
+        <button class="tab-btn" onclick="showTab('p4', this)">4. Data Quality e Observabilidade</button>
+        <button class="tab-btn" onclick="showAllTabs(this)">Ver todas juntas</button>
+      </div>
+
+      <div id="p1" class="tab-panel active">
+        <div class="fig-card">
+          <div class="fig-caption">
+            <span><strong>Página 1: Panorama Executivo 2026</strong> - KPIs anuais, evolução mensal com marcador da fila NIST, severidade, CISA KEV, exposição operacional e Top 10 CWEs.</span>
+            <span class="zoom-hint">Clique na imagem para ampliar</span>
+          </div>
+          <img src="images/01_panorama_executivo.png" alt="Página 1: Panorama Executivo 2026" onclick="openLightbox(this)" />
+        </div>
+      </div>
+
+      <div id="p2" class="tab-panel">
+        <div class="fig-card">
+          <div class="fig-caption">
+            <span><strong>Página 2: Priorização ML (MLflow)</strong> - Triagem calibrada no Dia 0, curva de ganho acumulado, mix 100% por faixa P1/P2/P3, Top 50 CVEs explicáveis e estudo de ablação.</span>
+            <span class="zoom-hint">Clique na imagem para ampliar</span>
+          </div>
+          <img src="images/02_priorizacao_ml.png" alt="Página 2: Priorização ML (MLflow)" onclick="openLightbox(this)" />
+        </div>
+      </div>
+
+      <div id="p3" class="tab-panel">
+        <div class="fig-card">
+          <div class="fig-caption">
+            <span><strong>Página 3: Operações e Threat Hunting</strong> - Superfície de ataque dos Top 10 fornecedores CPE 2.3, divisão CRITICAL vs Ponto cego e fila acionável das 80 CISA KEV.</span>
+            <span class="zoom-hint">Clique na imagem para ampliar</span>
+          </div>
+          <img src="images/03_threat_hunting.png" alt="Página 3: Operações e Threat Hunting" onclick="openLightbox(this)" />
+        </div>
+      </div>
+
+      <div id="p4" class="tab-panel">
+        <div class="fig-card">
+          <div class="fig-caption">
+            <span><strong>Página 4: Data Quality e Observabilidade</strong> - Funil de reconciliação Bronze &rarr; Silver &rarr; Gold (100%), cobertura CWE/CPE, auditoria das 6 regras de DQ e drift calibrado.</span>
+            <span class="zoom-hint">Clique na imagem para ampliar</span>
+          </div>
+          <img src="images/04_observabilidade.png" alt="Página 4: Data Quality e Observabilidade" onclick="openLightbox(this)" />
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="sec-tag">04 · Extensão Opcional de ML (MLflow + Unity Catalog)</div>
+      <h2>Estudo de Ablação Out-of-Time (Teste Out-Dez/2026, 1.591 CVEs)</h2>
+      <p>Modelo calibrado (<code>cyber_risk.gold.modelo_triagem_cve_dia0</code>) treinado apenas com sinais auditados no Dia 0 (sem CVSS, CPE ou tags pós-análise). O cenário Dia 0 alcançou desempenho estatisticamente equivalente ao modelo com CPE pós-análise (IC 95% Bootstrap: ROC AUC <code>[0,8126 ; 0,8754]</code>, PR AUC <code>[0,3082 ; 0,4786]</code>).</p>
+      <table>
+        <thead>
+          <tr>
+            <th>Cenário (Ablação Out-of-Time)</th>
+            <th class="num">ROC AUC</th>
+            <th class="num">PR AUC</th>
+            <th class="num">Lift PR</th>
+            <th class="num">Prec@50</th>
+            <th class="num">Prec@10%</th>
+            <th class="num">KEV@10%</th>
+            <th class="num">Brier</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>0. Prevalência (Aleatório)</td><td class="num">0,5000</td><td class="num">0,0943</td><td class="num">1,00x</td><td class="num">9,4%</td><td class="num">9,4%</td><td class="num">10,0%</td><td class="num">0,0889</td></tr>
+          <tr><td>1. Só CWE (Dia 0)</td><td class="num">0,7249</td><td class="num">0,1743</td><td class="num">1,85x</td><td class="num">18,0%</td><td class="num">20,8%</td><td class="num">25,0%</td><td class="num">0,0870</td></tr>
+          <tr><td>2. Só Palavras-chave + URLs (Dia 0)</td><td class="num">0,6993</td><td class="num">0,2838</td><td class="num">3,01x</td><td class="num">46,0%</td><td class="num">34,0%</td><td class="num">50,0%</td><td class="num">0,0837</td></tr>
+          <tr><td>3. Só CNA + Vendor CNA (Dia 0)</td><td class="num">0,6175</td><td class="num">0,1225</td><td class="num">1,30x</td><td class="num">6,0%</td><td class="num">11,3%</td><td class="num">15,0%</td><td class="num">0,0941</td></tr>
+          <tr class="highlight"><td>4. Completo Dia 0 (Calibrado - Produção)</td><td class="num">0,8467</td><td class="num">0,3841</td><td class="num">4,07x</td><td class="num">54,0%</td><td class="num">42,8%</td><td class="num">50,0%</td><td class="num">0,0741</td></tr>
+          <tr><td>5. Completo + CPE Pós-Análise (Referência)</td><td class="num">0,8455</td><td class="num">0,3818</td><td class="num">4,05x</td><td class="num">52,0%</td><td class="num">43,4%</td><td class="num">45,0%</td><td class="num">0,0743</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <div class="sec-tag">05 · Evidências Operacionais (Databricks Jobs &amp; Delta Lake)</div>
+      <h2>Execução Completa 8/8 Verde e Idempotência Provada</h2>
+      <p>Re-execução final <code>run_id = 984572131390391</code> (07/12/2026, <code>7m 8s</code>, 8/8 <code>Succeeded</code>) com Bronze em paralelo, Silver encadeada contra <code>ConcurrentAppendException</code>, Gold com <code>ASSERT_TRUE</code> e <code>DESCRIBE HISTORY</code> comprovando <code>0</code> inseridas e <code>0</code> atualizadas nas re-execuções.</p>
+
+      <div class="fig-card">
+        <div class="fig-caption">
+          <span><strong>Lista das 8 tasks verdes</strong> (<code>run_id = 984572131390391</code>, <code>7m 8s</code>, <code>10 upstream tables, 11 downstream tables</code>)</span>
+          <span class="zoom-hint">Clique para ampliar</span>
+        </div>
+        <img src="images/05_job_run_list.png" alt="Lista das 8 tasks do Job DAB" onclick="openLightbox(this)" />
+      </div>
+
+      <div class="two-col" style="margin-top:1rem;">
+        <div class="fig-card">
+          <div class="fig-caption">
+            <span><strong>Grafo DAG (8 tasks serverless)</strong></span>
+            <span class="zoom-hint">Clique para ampliar</span>
+          </div>
+          <img src="images/06_job_run_graph.png" alt="Grafo DAG do Job DAB" onclick="openLightbox(this)" />
+        </div>
+        <div class="fig-card">
+          <div class="fig-caption">
+            <span><strong>DESCRIBE HISTORY Silver</strong> (v4-v6 e v15-v17 = 0/0; v18-v29 também 0/0)</span>
+            <span class="zoom-hint">Clique para ampliar</span>
+          </div>
+          <img src="images/07_silver_idempotencia.png" alt="DESCRIBE HISTORY da Silver" onclick="openLightbox(this)" />
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="sec-tag">06 · Limitações Conhecidas</div>
+      <h2>Transparência sobre escopo e próximos passos</h2>
+      <ul>
+        <li><strong>Recorte de dados:</strong> cobre CVEs publicadas em 2026 (dezembro parcial até 04/12/2026) já classificadas em CVSS v3.1 (<code>CRITICAL</code>, <code>HIGH</code> e <code>MEDIUM</code>).</li>
+        <li><strong>Dependência temporal na Gold:</strong> <code>status_maturidade_dado</code> em <code>cves_por_mes</code> usa <code>CURRENT_DATE()</code> para sinalizar a janela de fila da NIST (&le; 105 dias).</li>
+        <li><strong>Snapshot atual e amostra KEV no ML:</strong> treino e teste usam o snapshot atual da Silver; há 20 casos CISA KEV no trimestre de teste (usado como validação operacional complementar) e seleção do cenário feita no próprio teste temporal.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <div>Desenvolvido por <a href="https://github.com/Nayanearaujo" target="_blank" rel="noopener">Nayane Araujo</a> · Repositório: <a href="https://github.com/Nayanearaujo/cyber-risk-lakehouse" target="_blank" rel="noopener">github.com/Nayanearaujo/cyber-risk-lakehouse</a></div>
+    <div style="margin-top:0.35rem;"><em>This product uses the NVD API but is not endorsed or certified by the NVD.</em></div>
+  </footer>
+
+  <div id="lightbox" class="lightbox" onclick="closeLightbox(event)">
+    <div class="lightbox-bar" onclick="event.stopPropagation()">
+      <span id="lb-title"></span>
+      <div>
+        <button class="lightbox-close" style="margin-right:0.5rem;" onclick="toggleZoom()">Alternar Zoom Real (2400px)</button>
+        <button class="lightbox-close" onclick="closeLightbox()">Fechar (ESC)</button>
+      </div>
+    </div>
+    <img id="lb-img" src="" alt="" onclick="event.stopPropagation(); toggleZoom();" />
+  </div>
+
+  <script>
+    function showTab(id, btn) {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.getElementById(id).classList.add('active');
+      btn.classList.add('active');
+    }
+    function showAllTabs(btn) {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('active'));
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+    function openLightbox(img) {
+      const lb = document.getElementById('lightbox');
+      document.getElementById('lb-img').src = img.src;
+      document.getElementById('lb-title').textContent = img.alt;
+      lb.classList.remove('zoomed');
+      lb.classList.add('open');
+    }
+    function toggleZoom() {
+      document.getElementById('lightbox').classList.toggle('zoomed');
+    }
+    function closeLightbox() {
+      document.getElementById('lightbox').classList.remove('open', 'zoomed');
+    }
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLightbox(); });
+  </script>
+</body>
+</html>

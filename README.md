@@ -143,7 +143,7 @@ Como extensão opcional ao núcleo medalhão (desativável via `--params rodar_m
 
 ## Dashboard Databricks (versionado no DAB)
 
-O painel `Cyber Risk Lakehouse: Panorama 2026 (NVD & MLflow)` está versionado em [dashboards/cyber_risk_dashboard.lvdash.json](dashboards/cyber_risk_dashboard.lvdash.json) e implantado via DAB em [resources/cyber_risk_dashboard.dashboard.yml](resources/cyber_risk_dashboard.dashboard.yml). Como o Databricks Free Edition restringe o link publicado ao workspace autenticado, abaixo estão as 4 páginas renderizadas:
+O painel `Cyber Risk Lakehouse: Panorama 2026 (NVD & MLflow)` está versionado em [dashboards/cyber_risk_dashboard.lvdash.json](dashboards/cyber_risk_dashboard.lvdash.json) e implantado via DAB em [resources/cyber_risk_dashboard.dashboard.yml](resources/cyber_risk_dashboard.dashboard.yml). Como o Databricks Free Edition restringe o link publicado ao workspace autenticado, abaixo estão as 4 páginas renderizadas *(também disponíveis com zoom em tela cheia no relatório interativo [docs/index.html](docs/index.html))*:
 
 ### Página 1: Panorama Executivo 2026
 KPIs anuais, evolução mensal com marcador da fila CVSS da NIST, distribuição por severidade, curva CISA KEV, matriz de exposição operacional e Top 10 CWEs.
@@ -186,6 +186,7 @@ cyber-risk-lakehouse/
 ├── sql/
 │   └── 01_qualidade_e_reconciliacao.sql   # Consultas de auditoria ponta a ponta e curva de ganho acumulado
 ├── docs/
+│   ├── index.html                         # Relatório executivo e técnico interativo com zoom em tela cheia (pronto para GitHub Pages)
 │   ├── images/                            # 7 prints recortados (4 do dashboard, 2 do Job 8/8 verde e 1 do DESCRIBE HISTORY)
 │   ├── ARQUITETURA.md                     # Decisões técnicas, DAG e segurança
 │   ├── DADOS.md                           # Contratos, regras de DQ e limitações
