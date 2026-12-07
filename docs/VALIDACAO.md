@@ -5,10 +5,10 @@ Execução completa no Databricks Free Edition sobre os dados de 2026 (janeiro a
 - **Job DAB:** `pipeline_risco_cibernetico` (8 tasks, compute serverless `STANDARD`)
 - **Execução idempotente inicial (2ª rodada):** `run_id = 477295603295175` (4 min 24 s, 0 linhas modificadas na Silver)
 - **Execução com evolução de contrato Dia 0 + ML calibrado:** `run_id = 624739032543459` (7 min 43 s, todas as 8 tasks `SUCCESS`)
-- **Execução idempotente com evidência visual (parâmetros padrão `extrair=nao, backfill_contrato=nao`):** `run_id = 990590794944275` (`6 min 21 s`, todas as 8 tasks `Succeeded`, 0 linhas modificadas na Silver)
-- **Execução de verificação com `ASSERT_TRUE` na Gold e parâmetro `rodar_ml`:** `run_id = 164491093382460` (todas as 8 tasks `Succeeded`, 0 linhas modificadas na Silver)
-- **Execução de verificação após auto-setup idempotente na Bronze e 6 regras de DQ no dashboard (06/12/2026):** `run_id = 60514544214579` (`7 min 01 s`, todas as 8 tasks `Succeeded`, 0 linhas modificadas na Silver)
-- **Execução final de fechamento (07/12/2026, após ajuste final do modo público 20 s e revisão completa do repositório):** `run_id = 984572131390391` (`7 min 24 s`, todas as 8 tasks `Succeeded`, 0 linhas modificadas na Silver)
+- **Evidência visual de idempotência (parâmetros padrão `extrair=nao, backfill_contrato=nao`):** `run_id = 990590794944275` (`6 min 21 s`, todas as 8 tasks `Succeeded`, versões 15 a 17 com 0 linhas modificadas na Silver, prints abaixo)
+- **Execução de verificação com `ASSERT_TRUE` na Gold e parâmetro `rodar_ml`:** `run_id = 164491093382460` (8/8 `Succeeded`, versões 18 a 20 com 0/0 na Silver)
+- **Execução de verificação após auto-setup idempotente na Bronze e 6 regras de DQ no dashboard (06/12/2026):** `run_id = 60514544214579` (`7 min 01 s`, 8/8 `Succeeded`, versões 24 a 26 com 0/0 na Silver)
+- **Re-execução final após os ajustes finais (07/12/2026, pausa pública de 20 s e revisão completa do repositório):** `run_id = 984572131390391` (`7 min 24 s`, 8/8 `Succeeded`, versões 27 a 29 com 0 inseridas e 0 atualizadas na Silver)
 
 ### Evidência visual da execução completa (`run_id = 990590794944275`, 8/8 `Succeeded`)
 
@@ -46,7 +46,8 @@ Na segunda execução (via Job DAB com `extrair = nao`), as três tarefas Bronze
 | 12-14 | `MERGE` | Backfill controlado Dia 0 (`backfill_contrato = sim`) | 0 | 15.473 |
 | 15 | `MERGE` | Rodada idempotente final `CRITICAL` (`run_id = 990590794944275`) | **0** | **0** |
 | 16 | `MERGE` | Rodada idempotente final `HIGH` (`run_id = 990590794944275`) | **0** | **0** |
-| 17 | `MERGE` | Rodada idempotente final `MEDIUM` (`run_id = 990590794944275`) | **0** | **0** |
+| 17 | `MERGE` | Rodada idempotente `MEDIUM` (`run_id = 990590794944275`, print abaixo) | **0** | **0** |
+| 18-29 | `MERGE` | 4 re-execuções subsequentes até a re-execução final (`run_id = 984572131390391`, v27-v29) | **0** | **0** |
 
 **Nota sobre idempotência vs evolução de schema:** a comprovação de idempotência está nas **versões 4 a 6** e novamente nas **versões 15 a 17** (última execução com os parâmetros padrão do Job), onde os 3 `MERGE` registraram **0 linhas inseridas e 0 linhas atualizadas**. As versões 8 a 10 e 12 a 14 foram atualizações intencionais acionadas por `backfill_contrato = sim` após cada `ADD COLUMNS` (v7 e v11). Em execuções normais (`backfill_contrato = nao`), o `MERGE` atualiza estritamente quando `s.atualizado_em > t.atualizado_em`.
 

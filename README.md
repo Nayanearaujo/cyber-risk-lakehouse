@@ -102,7 +102,7 @@ Detalhes completos em [docs/ARQUITETURA.md](docs/ARQUITETURA.md), [docs/DADOS.md
 
 ## Job DAB validado (8 tasks em serverless)
 
-Execução idempotente final `984572131390391` (`07/12/2026`, `7 min 24 s`, **8/8 `Succeeded`** após todos os ajustes finais), precedida pela execução `990590794944275` (`6 min 21 s`, **0 linhas modificadas na Silver** nas versões Delta 15, 16 e 17), pelo backfill controlado `624739032543459` (8/8 `Succeeded`) e pela verificação `164491093382460` com `ASSERT_TRUE` na Gold (8/8 `Succeeded`):
+Evidência principal de idempotência na execução `990590794944275` (`6 min 21 s`, **8/8 `Succeeded`**, **0 linhas modificadas na Silver** nas versões Delta 15, 16 e 17, com prints em `docs/VALIDACAO.md`), confirmada na re-execução final `984572131390391` após os ajustes finais (`07/12/2026`, `7 min 24 s`, **8/8 `Succeeded`**, versões Delta 27 a 29 também com **0 inseridas e 0 atualizadas**):
 
 - **Bronze (em paralelo):** `bronze_critical`, `bronze_high`, `bronze_medium` (com fallback automático para modo público da NVD caso o secret scope não exista no workspace de teste)
 - **Silver (encadeadas contra `ConcurrentAppendException`):** `silver_critical` -> `silver_high` -> `silver_medium`
