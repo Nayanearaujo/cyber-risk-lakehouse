@@ -285,15 +285,17 @@
       "displayName": "Auditoria Data Quality Silver (Gold)",
       "queryLines": [
         "SELECT regra, qtd_violacoes, acao FROM (\n",
-        "  SELECT '01 · Score/Data inválida' AS regra, dq_score_ou_data AS qtd_violacoes, 'Marca flag' AS acao FROM pipeline_observabilidade WHERE ordem = 2\n",
+        "  SELECT '01 · Chave/Data/Duplicata' AS regra, duplicados_retidos AS qtd_violacoes, 'Falha Job' AS acao FROM pipeline_observabilidade WHERE ordem = 2\n",
         "  UNION ALL\n",
-        "  SELECT '02 · Sem CVSS v3.1', dq_sem_cvss, 'Marca flag' FROM pipeline_observabilidade WHERE ordem = 2\n",
+        "  SELECT '02 · Score/Data inválida', dq_score_ou_data, 'Marca flag' FROM pipeline_observabilidade WHERE ordem = 2\n",
         "  UNION ALL\n",
-        "  SELECT '03 · CVSS Secondary', dq_cvss_secundario, 'Marca flag' FROM pipeline_observabilidade WHERE ordem = 2\n",
+        "  SELECT '03 · Sem CVSS v3.1', dq_sem_cvss, 'Marca flag' FROM pipeline_observabilidade WHERE ordem = 2\n",
         "  UNION ALL\n",
-        "  SELECT '04 · CWE genérico', dq_cwe_generico, 'Normaliza' FROM pipeline_observabilidade WHERE ordem = 2\n",
+        "  SELECT '04 · CVSS Secondary', dq_cvss_secundario, 'Marca flag' FROM pipeline_observabilidade WHERE ordem = 2\n",
         "  UNION ALL\n",
-        "  SELECT '05 · Divulgação tardia', dq_divulgacao_tardia, 'Flag informativa' FROM pipeline_observabilidade WHERE ordem = 2\n",
+        "  SELECT '05 · CWE genérico', dq_cwe_generico, 'Normaliza' FROM pipeline_observabilidade WHERE ordem = 2\n",
+        "  UNION ALL\n",
+        "  SELECT '06 · Divulgação tardia', dq_divulgacao_tardia, 'Flag informativa' FROM pipeline_observabilidade WHERE ordem = 2\n",
         ") ORDER BY regra"
       ]
     },
@@ -335,7 +337,7 @@
               "lines": [
                 "# Cyber Risk Lakehouse: Panorama de Vulnerabilidades 2026 (NVD / NIST)\n",
                 "\n",
-                "Base de **15.473 CVEs** (`CRITICAL`, `HIGH` e `MEDIUM`). Apenas **32,4%** têm exposição remota sem autenticação, mas concentram **86,9% das CRITICAL** e **71,3% das 80 CISA KEV**. **Ponto cego:** 35 das 80 CISA KEV (**43,8%**) estão em `HIGH` ou `MEDIUM`. Meses finais refletem a fila CVSS da NIST (~101,6 dias) e dezembro parcial."
+                "Base de **15.473 CVEs** (`CRITICAL`, `HIGH` e `MEDIUM`, Jan a 04/12/2026). Apenas **32,4%** têm exposição remota sem autenticação, mas concentram **86,9% das CRITICAL** e **71,3% das 80 CISA KEV**. **Ponto cego:** 35 das 80 KEV (**43,8%**) são `HIGH` ou `MEDIUM`. Meses finais refletem a fila CVSS da NIST (~101,6 dias) e dezembro parcial."
               ]
             }
           },
@@ -538,7 +540,7 @@
               ],
               "frame": {
                 "showTitle": true,
-                "title": "Evolução Mensal por Severidade (2026)",
+                "title": "Como evoluíram as CVEs ao longo de 2026?",
                 "showDescription": true,
                 "description": "Pico em março (2.375). Queda após Set/Out reflete a janela de fila CVSS da NIST e dezembro parcial."
               }
@@ -587,7 +589,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Distribuição por Severidade (2026)",
+                "title": "Qual o peso de cada severidade?",
                 "showDescription": true,
                 "description": "14,8% CRITICAL, 37,8% HIGH e 47,5% MEDIUM."
               }
@@ -628,7 +630,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Exploração Ativa (CISA KEV) por Mês",
+                "title": "Quando houve mais falhas exploradas?",
                 "showDescription": true,
                 "description": "Pico anual em novembro (12 falhas exploradas)."
               }
@@ -687,7 +689,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Exposição Operacional: Total vs CRITICAL",
+                "title": "Onde está o maior risco sem autenticação?",
                 "showDescription": true,
                 "description": "Exposição máxima concentra 86,9% das CRITICAL."
               }
@@ -747,7 +749,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Matriz de Risco: Vetor x Privilégio",
+                "title": "Qual combinação de vetor e privilégio domina?",
                 "showDescription": true,
                 "description": "Pico no quadrante NETWORK + NONE."
               }
@@ -789,7 +791,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Top 10 Fraquezas Técnicas (CWE) em CRITICAL",
+                "title": "Quais fraquezas técnicas (CWE) geram mais CRITICAL?",
                 "showDescription": true,
                 "description": "CWE-74 (239), CWE-89 (163) e CWE-78 (94) lideram."
               }
@@ -842,7 +844,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Detalhamento das Top 10 CWEs (KEV e Ponto Cego)",
+                "title": "Quais CWEs concentram CISA KEV e ponto cego?",
                 "showDescription": true,
                 "description": "CWE-78, CWE-94 e CWE-306 somam 5 CISA KEV cada."
               }
@@ -865,7 +867,8 @@
               "lines": [
                 "# Triagem Preditiva no Dia 0 (MLflow + Unity Catalog + Calibração)\n",
                 "\n",
-                "Modelo calibrado (`modelo_triagem_cve_dia0` no Unity Catalog) treinado **apenas com sinais do Dia 0** (sem CVSS, CPE ou tags pós-análise): **ROC AUC = 0,8467**, **PR AUC = 0,3841 (4,07x prevalência)**, **Precision@50 = 54,0%** e **Brier = 0,0741**."
+                "Modelo calibrado (`modelo_triagem_cve_dia0`) treinado **só com sinais do Dia 0** (sem CVSS, CPE ou tags pós-análise): **ROC AUC = 0,8467**, **PR AUC = 0,3841 (4,07x)** e **Precision@50 = 54,0%**.\n",
+              "> **Aviso metodológico:** teste temporal Out-Dez/2026 sobre snapshot atual (1.591 CVEs, 20 CISA KEV); limiares fixados no treino Jan-Set (`P1 >= 30%`, `P2 12-30%`, `P3 < 12%`)."
               ]
             }
           },
@@ -1084,7 +1087,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Curva de Ganho Acumulado (Cumulative Gains por Decil)",
+                "title": "O modelo Dia 0 ordena melhor que o acaso?",
                 "showDescription": true,
                 "description": "Top 10% captura 45,3% das CRITICAL (Lift 4,5x) e 10 de 20 KEV (50%); Precision@50 = 54,0%."
               }
@@ -1143,7 +1146,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Mix % de Severidade Real por Faixa ML",
+                "title": "As faixas P1, P2 e P3 separam bem a severidade?",
                 "showDescription": true,
                 "description": "P1 concentra 32% CRITICAL + 44% HIGH; P3 concentra 60% MEDIUM."
               }
@@ -1198,7 +1201,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Top 50 CVEs Priorizadas no Conjunto Selecionado (com Explicabilidade Local)",
+                "title": "Quais CVEs merecem triagem imediata (e por quê)?",
                 "showDescription": true,
                 "description": "Clique no CVE ID para abrir o boletim oficial na NVD/NIST. Fatores de Risco mostram os 3 sinais de maior peso positivo."
               }
@@ -1258,7 +1261,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Matriz de Triagem: Faixa ML x Severidade Real",
+                "title": "Onde caem os acertos e erros por faixa?",
                 "showDescription": true,
                 "description": "Contagem por faixa calibrada (P1 >= 30%, P2 12-30%, P3 < 12%)."
               }
@@ -1321,7 +1324,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Estudo de Ablação (Teste Out-Dez): Prova de Ganho no Dia 0",
+                "title": "Os sinais do Dia 0 dispensam aguardar o CPE da NIST?",
                 "showDescription": true,
                 "description": "Desempenho do modelo Dia 0 (PR AUC 0,3841 = 4,07x) equivalente ao cenário com CPE pós-análise, sem fila NIST."
               }
@@ -1509,7 +1512,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Top 10 Fornecedores (CPE) por CVEs CRITICAL",
+                "title": "Quais fornecedores concentram mais CRITICAL?",
                 "showDescription": true,
                 "description": "IBM (97), Microsoft (76) e Mozilla (75) lideram em 2026."
               }
@@ -1562,7 +1565,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Superfície de Ataque: Top 10 Fornecedores (CPE)",
+                "title": "Qual a exposição remota e KEV por fornecedor?",
                 "showDescription": true,
                 "description": "Microsoft e Google somam 4 KEV cada; Mozilla tem 98,2% remoto sem auth."
               }
@@ -1610,7 +1613,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Divisão CISA KEV",
+                "title": "Quanto do risco ativo está fora de CRITICAL?",
                 "showDescription": true,
                 "description": "45 CRITICAL vs 35 Ponto Cego."
               }
@@ -1663,7 +1666,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Fila Acionável CISA KEV (Exploração Ativa em 2026)",
+                "title": "Quais falhas exploradas exigem ação imediata?",
                 "showDescription": true,
                 "description": "Ordenada da inclusão mais recente para a mais antiga. Clique no CVE ID para abrir na NVD."
               }
@@ -1890,7 +1893,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Funil de Reconciliação e Frescor (Bronze -> Silver -> Gold)",
+                "title": "Algum registro se perdeu entre Bronze, Silver e Gold?",
                 "showDescription": true,
                 "description": "Contagem ponta a ponta sem perda de registros e com 0 duplicados retidos."
               }
@@ -1932,7 +1935,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Auditoria das Regras de Data Quality (Silver)",
+                "title": "O que as 6 regras de Data Quality encontraram?",
                 "showDescription": true,
                 "description": "0 anomalias críticas; 783 CWEs genéricos normalizados e 1.720 embargos preservados."
               }
@@ -1991,7 +1994,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Drift do Modelo Registrado (Jan-Set vs Out-Dez)",
+                "title": "A distribuição de risco mudou do treino para o teste?",
                 "showDescription": true,
                 "description": "Cauda 45-100% calibrada reduz de 11,4% para 7,3% acompanhando a menor prevalência de CRITICAL no Q4."
               }
