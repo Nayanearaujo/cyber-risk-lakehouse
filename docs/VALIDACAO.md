@@ -5,12 +5,12 @@ Execução completa no Databricks Free Edition sobre os dados de 2026 (janeiro a
 - **Job DAB:** `pipeline_risco_cibernetico` (8 tasks, compute serverless `STANDARD`)
 - **Execução idempotente inicial (2ª rodada):** `run_id = 477295603295175` (4 min 24 s, 0 linhas modificadas na Silver)
 - **Execução com evolução de contrato Dia 0 + ML calibrado:** `run_id = 624739032543459` (7 min 43 s, todas as 8 tasks `SUCCESS`)
-- **Evidência visual de idempotência (parâmetros padrão `extrair=nao, backfill_contrato=nao`):** `run_id = 990590794944275` (`6 min 21 s`, todas as 8 tasks `Succeeded`, versões 15 a 17 com 0 linhas modificadas na Silver, prints abaixo)
+- **Execução idempotente com evidência do `DESCRIBE HISTORY` (parâmetros padrão `extrair=nao, backfill_contrato=nao`):** `run_id = 990590794944275` (`6 min 21 s`, 8/8 `Succeeded`, versões 15 a 17 com 0 linhas modificadas na Silver)
 - **Execução de verificação com `ASSERT_TRUE` na Gold e parâmetro `rodar_ml`:** `run_id = 164491093382460` (8/8 `Succeeded`, versões 18 a 20 com 0/0 na Silver)
 - **Execução de verificação após auto-setup idempotente na Bronze e 6 regras de DQ no dashboard (06/12/2026):** `run_id = 60514544214579` (`7 min 01 s`, 8/8 `Succeeded`, versões 24 a 26 com 0/0 na Silver)
-- **Re-execução final após os ajustes finais (07/12/2026, pausa pública de 20 s e revisão completa do repositório):** `run_id = 984572131390391` (`7 min 24 s`, 8/8 `Succeeded`, versões 27 a 29 com 0 inseridas e 0 atualizadas na Silver)
+- **Re-execução final após os ajustes finais (07/12/2026, pausa pública de 20 s e revisão completa do repositório):** `run_id = 984572131390391` (`7 min 08 s`, 8/8 `Succeeded`, versões 27 a 29 com 0 inseridas e 0 atualizadas na Silver, prints abaixo)
 
-### Evidência visual da execução completa (`run_id = 990590794944275`, 8/8 `Succeeded`)
+### Evidência visual da execução final (`run_id = 984572131390391`, 8/8 `Succeeded`)
 
 ![Lista das 8 tasks verdes](images/05_job_run_list.png)
 

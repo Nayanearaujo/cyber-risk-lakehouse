@@ -32,6 +32,8 @@ Lakehouse de risco cibernético construído no Databricks Free Edition com dados
 
 ## Como reproduzir
 
+**Pré-requisitos:** conta Databricks Free Edition, Databricks CLI (`>= 0.218`), Python `3.12` *(para testes locais)* e chave pessoal gratuita da API NVD / NIST *(opcional; sem chave usa modo público automático)*.
+
 1. Autentique na CLI do Databricks com OAuth:
    ```bash
    databricks auth login --host https://<seu-workspace>.cloud.databricks.com --profile dev
@@ -102,7 +104,7 @@ Detalhes completos em [docs/ARQUITETURA.md](docs/ARQUITETURA.md), [docs/DADOS.md
 
 ## Job DAB validado (8 tasks em serverless)
 
-Evidência principal de idempotência na execução `990590794944275` (`6 min 21 s`, **8/8 `Succeeded`**, **0 linhas modificadas na Silver** nas versões Delta 15, 16 e 17, com prints em `docs/VALIDACAO.md`), confirmada na re-execução final `984572131390391` após os ajustes finais (`07/12/2026`, `7 min 24 s`, **8/8 `Succeeded`**, versões Delta 27 a 29 também com **0 inseridas e 0 atualizadas**):
+Re-execução idempotente final `984572131390391` (`07/12/2026`, `7 min 08 s`, **8/8 `Succeeded`**, versões Delta 27 a 29 com **0 inseridas e 0 atualizadas**, com prints em `docs/VALIDACAO.md`), confirmando a mesma idempotência já provada nas versões 15 a 17 da execução `990590794944275` (`6 min 21 s`, **0/0 na Silver**):
 
 - **Bronze (em paralelo):** `bronze_critical`, `bronze_high`, `bronze_medium` (com fallback automático para modo público da NVD caso o secret scope não exista no workspace de teste)
 - **Silver (encadeadas contra `ConcurrentAppendException`):** `silver_critical` -> `silver_high` -> `silver_medium`
