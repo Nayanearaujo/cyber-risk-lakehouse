@@ -1148,7 +1148,7 @@
                 "showTitle": true,
                 "title": "As faixas P1, P2 e P3 separam bem a severidade?",
                 "showDescription": true,
-                "description": "P1 concentra 32% CRITICAL + 44% HIGH; P3 concentra 60% MEDIUM."
+                "description": "P1 concentra 32% CRITICAL + 48% HIGH; P3 concentra 59% MEDIUM."
               }
             }
           },

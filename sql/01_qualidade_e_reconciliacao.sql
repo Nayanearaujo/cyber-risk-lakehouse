@@ -118,7 +118,7 @@ WITH ranked AS (
         prob_critical,
         severidade_fatia,
         eh_explorada_cisa_kev,
-        NTILE(10) OVER (ORDER BY prob_critical DESC) AS decil_risco,
+        NTILE(10) OVER (ORDER BY prob_critical DESC, cve_id ASC) AS decil_risco,
         SUM(CASE WHEN severidade_fatia = 'CRITICAL' THEN 1 ELSE 0 END) OVER () AS total_critical,
         SUM(CASE WHEN eh_explorada_cisa_kev THEN 1 ELSE 0 END) OVER () AS total_kev
     FROM cyber_risk.gold.cves_priorizacao_risco

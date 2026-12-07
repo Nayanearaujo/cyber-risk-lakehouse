@@ -90,8 +90,11 @@ def check_bundle_and_job_dag():
             param_names.get("ano") != "2026"
             or param_names.get("extrair") != "nao"
             or param_names.get("backfill_contrato") != "nao"
+            or param_names.get("rodar_ml") != "sim"
         ):
-            errors.append("Parâmetros do Job devem declarar ano='2026', extrair='nao' e backfill_contrato='nao'")
+            errors.append(
+                "Parâmetros do Job devem declarar ano='2026', extrair='nao', backfill_contrato='nao' e rodar_ml='sim'"
+            )
         if "severidade" in param_names:
             errors.append("severidade não pode ficar nos parâmetros do Job (sobrescreveria as tasks)")
 

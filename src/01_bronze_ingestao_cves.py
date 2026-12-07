@@ -19,7 +19,7 @@
 # MAGIC
 # MAGIC O dicionário `SEVERIDADES` garante que cada fatia tenha sua própria pasta na Landing, seu próprio checkpoint e sua própria tabela Delta na Bronze. Isso impede que uma severidade contamine o schema ou o progresso de leitura da outra.
 # MAGIC
-# MAGIC A chave da API nunca aparece no código: quando `extrair = sim`, ela é lida direto do Databricks Secret Scope (`cyber-risk` / `nvd_api_key`).
+# MAGIC A chave da API nunca aparece no código: quando `extrair = sim`, ela é lida direto do Databricks Secret Scope (`cyber-risk` / `nvd_api_key`). Caso o scope não exista no workspace, a ingestão faz fallback automático para o modo público da API NVD (pausa de 20 s por chamada, respeitando o limite público de 5 requisições / 30 s mesmo com as 3 tasks em paralelo).
 
 # COMMAND ----------
 
@@ -50,7 +50,7 @@ LANDING_ROOT = Path("/Volumes/cyber_risk/bronze/landing")
 CHECKPOINT_ROOT = "/Volumes/cyber_risk/bronze/checkpoints"
 PAGE_SIZE = 2000
 REQUEST_DELAY_WITH_KEY = 1.5
-REQUEST_DELAY_PUBLIC = 6.5
+REQUEST_DELAY_PUBLIC = 20.0
 
 SEVERIDADES = {
     "CRITICAL": ("critical", "cves_critical_raw"),
@@ -84,7 +84,7 @@ def get_nvd_request_config():
 # MAGIC
 # MAGIC No ano atual (`2026`), o código consulta apenas até o mês corrente e limita o último dia ao horário UTC atual, para nunca pedir datas futuras.
 # MAGIC
-# MAGIC Entre chamadas, há uma pausa educada de 1,5 segundo com chave (ou 6,5 segundos no modo público, com tentativa automática em caso de HTTP 429 ou 5xx) para respeitar o limite da NIST (50 requisições a cada 30 segundos com chave).
+# MAGIC Entre chamadas, há uma pausa educada de 1,5 segundo com chave (ou 20 segundos no modo público sem chave, mantendo as 3 tasks paralelas abaixo do limite público de 5 requisições a cada 30 segundos, além de tentativa automática em caso de HTTP 429 ou 5xx).
 
 # COMMAND ----------
 

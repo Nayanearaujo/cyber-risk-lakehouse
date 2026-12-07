@@ -1,4 +1,4 @@
-# Validação e evidências da execução (04-06/12/2026)
+# Validação e evidências da execução (04-07/12/2026)
 
 Execução completa no Databricks Free Edition sobre os dados de 2026 (janeiro a 04/12/2026).
 
@@ -7,7 +7,8 @@ Execução completa no Databricks Free Edition sobre os dados de 2026 (janeiro a
 - **Execução com evolução de contrato Dia 0 + ML calibrado:** `run_id = 624739032543459` (7 min 43 s, todas as 8 tasks `SUCCESS`)
 - **Execução idempotente com evidência visual (parâmetros padrão `extrair=nao, backfill_contrato=nao`):** `run_id = 990590794944275` (`6 min 21 s`, todas as 8 tasks `Succeeded`, 0 linhas modificadas na Silver)
 - **Execução de verificação com `ASSERT_TRUE` na Gold e parâmetro `rodar_ml`:** `run_id = 164491093382460` (todas as 8 tasks `Succeeded`, 0 linhas modificadas na Silver)
-- **Execução de fechamento (06/12/2026, após auto-setup idempotente na Bronze e gráfico de 6 regras de DQ no dashboard):** `run_id = 60514544214579` (`7 min 10 s`, todas as 8 tasks `Succeeded`, 0 linhas modificadas na Silver)
+- **Execução de verificação após auto-setup idempotente na Bronze e 6 regras de DQ no dashboard (06/12/2026):** `run_id = 60514544214579` (`7 min 01 s`, todas as 8 tasks `Succeeded`, 0 linhas modificadas na Silver)
+- **Execução final de fechamento (07/12/2026, após ajuste final do modo público 20 s e revisão completa do repositório):** `run_id = 984572131390391` (`7 min 24 s`, todas as 8 tasks `Succeeded`, 0 linhas modificadas na Silver)
 
 ### Evidência visual da execução completa (`run_id = 990590794944275`, 8/8 `Succeeded`)
 

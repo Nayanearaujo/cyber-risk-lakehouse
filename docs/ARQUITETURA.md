@@ -48,5 +48,5 @@ flowchart TD
 
 - A chave da NVD fica exclusivamente no Databricks Secret Scope `cyber-risk` e nunca aparece em notebooks, YAML ou histórico do Git.
 - O script `scripts/validate_repository.py` (rodado no GitHub Actions a cada push) bloqueia qualquer UUID literal em código, além de impedir `host` ou `profile` fixos no `databricks.yml`.
-- A extração usa paginação completa (`resultsPerPage=2000`), pausa de 1,5 s entre requisições e retry com backoff para respeitar o limite da NIST (50 requisições / 30 s).
+- A extração usa paginação completa (`resultsPerPage=2000`), pausa de 1,5 s entre requisições com chave (ou 20 s no modo público sem chave, mantendo as 3 tasks paralelas abaixo do limite público de 5 requisições / 30 s) e retry com backoff para respeitar os limites da NIST.
 - Aviso obrigatório dos Termos de Uso: *This product uses the NVD API but is not endorsed or certified by the NVD.*

@@ -36,7 +36,7 @@ Lakehouse de risco cibernético construído no Databricks Free Edition com dados
    ```bash
    databricks auth login --host https://<seu-workspace>.cloud.databricks.com --profile dev
    ```
-2. **(Opcional, recomendado)** Salve sua chave pessoal gratuita da NIST direto no Databricks Secret Scope (nunca em arquivos). Caso o scope não exista, a ingestão faz fallback automático para o modo público da API NVD (mais lento, com pausa de 6,5 s entre chamadas):
+2. **(Opcional, recomendado)** Salve sua chave pessoal gratuita da NIST direto no Databricks Secret Scope (nunca em arquivos). Caso o scope não exista, a ingestão faz fallback automático para o modo público da API NVD (pausa de 20 s entre chamadas, respeitando o limite público de 5 requisições / 30 s mesmo com as 3 tasks da Bronze em paralelo):
    ```bash
    databricks secrets create-scope cyber-risk -p dev
    databricks secrets put-secret cyber-risk nvd_api_key -p dev
@@ -47,7 +47,7 @@ Lakehouse de risco cibernético construído no Databricks Free Edition com dados
    databricks bundle validate --strict -p dev
    databricks bundle deploy -p dev
    ```
-5. Rode a primeira carga extraindo da API e, nas execuções seguintes, use o padrão sem reextrair:
+5. Rode a primeira carga extraindo da API e, nas execuções seguintes, use o padrão sem reextrair *(sem chave da NIST no Secret Scope, o modo público já aplica pausa de 20 s por task para não exceder o limite compartilhado de 5 requisições / 30 s; se preferir acelerar a 1ª carga sem chave, execute `01_bronze_ingestao_cves.py` com `extrair = sim` uma severidade por vez)*:
    ```bash
    # Primeira carga com extração das APIs
    databricks bundle run pipeline_risco_cibernetico -p dev --params ano=2026,extrair=sim
@@ -102,7 +102,7 @@ Detalhes completos em [docs/ARQUITETURA.md](docs/ARQUITETURA.md), [docs/DADOS.md
 
 ## Job DAB validado (8 tasks em serverless)
 
-Execução idempotente final `990590794944275` concluída com **Succeeded** em todas as 8 tarefas (`6 min 21 s`, **0 linhas modificadas na Silver** nas versões Delta 15, 16 e 17), além da execução de backfill controlado `624739032543459` (8/8 `Succeeded`) e da verificação final `164491093382460` com `ASSERT_TRUE` na Gold (8/8 `Succeeded`):
+Execução idempotente final `984572131390391` (`07/12/2026`, `7 min 24 s`, **8/8 `Succeeded`** após todos os ajustes finais), precedida pela execução `990590794944275` (`6 min 21 s`, **0 linhas modificadas na Silver** nas versões Delta 15, 16 e 17), pelo backfill controlado `624739032543459` (8/8 `Succeeded`) e pela verificação `164491093382460` com `ASSERT_TRUE` na Gold (8/8 `Succeeded`):
 
 - **Bronze (em paralelo):** `bronze_critical`, `bronze_high`, `bronze_medium` (com fallback automático para modo público da NVD caso o secret scope não exista no workspace de teste)
 - **Silver (encadeadas contra `ConcurrentAppendException`):** `silver_critical` -> `silver_high` -> `silver_medium`
@@ -187,7 +187,7 @@ cyber-risk-lakehouse/
 │   ├── images/                            # 7 prints recortados (4 do dashboard, 2 do Job 8/8 verde e 1 do DESCRIBE HISTORY)
 │   ├── ARQUITETURA.md                     # Decisões técnicas, DAG e segurança
 │   ├── DADOS.md                           # Contratos, regras de DQ e limitações
-│   └── VALIDACAO.md                       # Evidências numéricas e visuais das execuções de 04-06/12/2026
+│   └── VALIDACAO.md                       # Evidências numéricas e visuais das execuções de 04-07/12/2026
 ├── scripts/
 │   └── validate_repository.py             # Validação estática de segurança (zero segredos), DAB e dashboard
 ├── tests/
