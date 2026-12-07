@@ -84,7 +84,7 @@ def get_nvd_request_config():
 # MAGIC
 # MAGIC No ano atual (`2026`), o código consulta apenas até o mês corrente e limita o último dia ao horário UTC atual, para nunca pedir datas futuras.
 # MAGIC
-# MAGIC Entre chamadas, há uma pausa educada de 0,8 segundo (e tentativa automática em caso de HTTP 429 ou 503) para respeitar o limite da NIST (50 requisições a cada 30 segundos com chave).
+# MAGIC Entre chamadas, há uma pausa educada de 1,5 segundo com chave (ou 6,5 segundos no modo público, com tentativa automática em caso de HTTP 429 ou 5xx) para respeitar o limite da NIST (50 requisições a cada 30 segundos com chave).
 
 # COMMAND ----------
 
@@ -241,6 +241,21 @@ def extract_year_to_landing(severidade, year):
 
 # COMMAND ----------
 
+def ensure_bronze_structure():
+    """Garante catálogo, schema e volumes da Bronze com IF NOT EXISTS (seguro para tasks paralelas)."""
+    for stmt in (
+        "CREATE CATALOG IF NOT EXISTS cyber_risk",
+        "CREATE SCHEMA IF NOT EXISTS cyber_risk.bronze",
+        "CREATE VOLUME IF NOT EXISTS cyber_risk.bronze.landing",
+        "CREATE VOLUME IF NOT EXISTS cyber_risk.bronze.checkpoints",
+    ):
+        try:
+            spark.sql(stmt)
+        except Exception as exc:
+            if "ALREADY_EXISTS" not in str(exc).upper():
+                raise
+
+
 def load_bronze(severidade):
     folder, table = SEVERIDADES[severidade]
     landing_path = f"/Volumes/cyber_risk/bronze/landing/{folder}"
@@ -297,6 +312,8 @@ if SEVERIDADE not in SEVERIDADES:
 print(f"severidade={SEVERIDADE} ano={ANO} extrair={EXTRAIR}")
 
 # COMMAND ----------
+
+ensure_bronze_structure()
 
 if EXTRAIR:
     extract_year_to_landing(SEVERIDADE, ANO)

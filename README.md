@@ -41,7 +41,7 @@ Lakehouse de risco cibernético construído no Databricks Free Edition com dados
    databricks secrets create-scope cyber-risk -p dev
    databricks secrets put-secret cyber-risk nvd_api_key -p dev
    ```
-3. Crie o catálogo e os volumes executando [src/00_setup_unity_catalog.sql](src/00_setup_unity_catalog.sql).
+3. Crie o catálogo e os volumes executando [src/00_setup_unity_catalog.sql](src/00_setup_unity_catalog.sql) *(opcional: os próprios notebooks também garantem a estrutura com `IF NOT EXISTS` caso o Job seja disparado direto em um workspace novo)*.
 4. Valide e publique o bundle *(se o SQL Warehouse do seu workspace não se chamar `Serverless Starter Warehouse`, ajuste o nome em `databricks.yml` em `variables.warehouse_id.lookup.warehouse`)*:
    ```bash
    databricks bundle validate --strict -p dev
@@ -187,7 +187,7 @@ cyber-risk-lakehouse/
 │   ├── images/                            # 7 prints recortados (4 do dashboard, 2 do Job 8/8 verde e 1 do DESCRIBE HISTORY)
 │   ├── ARQUITETURA.md                     # Decisões técnicas, DAG e segurança
 │   ├── DADOS.md                           # Contratos, regras de DQ e limitações
-│   └── VALIDACAO.md                       # Evidências numéricas e visuais das execuções de 04-05/12/2026
+│   └── VALIDACAO.md                       # Evidências numéricas e visuais das execuções de 04-06/12/2026
 ├── scripts/
 │   └── validate_repository.py             # Validação estática de segurança (zero segredos), DAB e dashboard
 ├── tests/
