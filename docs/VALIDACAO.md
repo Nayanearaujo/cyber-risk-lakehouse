@@ -1,4 +1,4 @@
-# Validação e evidências da execução (04-07/12/2026)
+# Validação e evidências da execução (04-09/12/2026)
 
 Execução completa no Databricks Free Edition sobre os dados de 2026 (janeiro a 04/12/2026).
 
@@ -8,7 +8,9 @@ Execução completa no Databricks Free Edition sobre os dados de 2026 (janeiro a
 - **Execução idempotente com evidência do `DESCRIBE HISTORY` (parâmetros padrão `extrair=nao, backfill_contrato=nao`):** `run_id = 990590794944275` (`6 min 21 s`, 8/8 `Succeeded`, versões 15 a 17 com 0 linhas modificadas na Silver)
 - **Execução de verificação com `ASSERT_TRUE` na Gold e parâmetro `rodar_ml`:** `run_id = 164491093382460` (8/8 `Succeeded`, versões 18 a 20 com 0/0 na Silver)
 - **Execução de verificação após auto-setup idempotente na Bronze e 6 regras de DQ no dashboard (06/12/2026):** `run_id = 60514544214579` (`7 min 01 s`, 8/8 `Succeeded`, versões 24 a 26 com 0/0 na Silver)
-- **Re-execução final após os ajustes finais (07/12/2026, pausa pública de 20 s e revisão completa do repositório):** `run_id = 984572131390391` (`7 min 08 s`, 8/8 `Succeeded`, versões 27 a 29 com 0 inseridas e 0 atualizadas na Silver, prints abaixo)
+- **Re-execução final v1.0 (`v1.0-entrega`, 07/12/2026):** `run_id = 984572131390391` (`7 min 08 s`, 8/8 `Succeeded`, versões 27 a 29 com 0 inseridas e 0 atualizadas na Silver, prints abaixo)
+- **Refatoração v1.1 com módulos Python + leitura incremental da Silver (`rodar_ml=sim`, 09/12/2026):** `run_id = 1081985384851315` (`5 min 49 s`, 8/8 `Succeeded`, validando `silver_transforms.py` e `ml_day0_pipeline.py` ao vivo)
+- **Execução diária econômica v1.1 (`v1.1-portfolio`, parâmetros padrão `extrair=nao, rodar_ml=nao`, 09/12/2026):** `run_id = 735036636928626` (`4 min 25 s`, 8/8 `Succeeded`, Silver pula leitura/MERGE por 0 arquivos novos na Bronze e ML encerra sem retreinar)
 
 ### Evidência visual da execução final (`run_id = 984572131390391`, 8/8 `Succeeded`)
 
