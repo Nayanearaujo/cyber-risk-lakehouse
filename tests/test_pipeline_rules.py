@@ -12,6 +12,7 @@ from pipeline_rules import (
     bayesian_target_encode,
     canonical_vuln_hash,
     choose_cvss_v31_metric,
+    decide_ml_execution,
     extract_nvd_api_uuid,
     normalize_cna_vendor,
     parse_cpe_23,
@@ -106,9 +107,9 @@ class CyberRiskPipelineRulesTests(unittest.TestCase):
         self.assertEqual(res["lift_at_k"], 5.0)
 
     def test_ml_day0_features_have_no_cvss_or_post_analysis_leakage(self):
-        ml_code = (ROOT / "src" / "04_ml_risk_prioritization.py").read_text(encoding="utf-8")
-        self.assertIn("day0_feature_cols = day0_num_cols + day0_cat_cols + [text_col]", ml_code)
-        kw_block = ml_code.split("kw_url_cols = [")[1].split("]")[0]
+        ml_code = (ROOT / "src" / "ml_day0_pipeline.py").read_text(encoding="utf-8")
+        self.assertIn("DAY0_FEATURE_COLS = DAY0_NUM_COLS + DAY0_CAT_COLS + [TEXT_COL]", ml_code)
+        kw_block = ml_code.split("KW_URL_COLS = [")[1].split("]")[0]
         for forbidden in (
             "cvss_score",
             "attack_vector",
@@ -119,6 +120,25 @@ class CyberRiskPipelineRulesTests(unittest.TestCase):
             "dias_ate_revisao",
         ):
             self.assertNotIn(forbidden, kw_block)
+
+    def test_decide_ml_execution_modes_avoid_unnecessary_retraining(self):
+        should_run, _ = decide_ml_execution("nao", "2026-12-07T10:00:00Z", "2026-12-06T10:00:00Z")
+        self.assertFalse(should_run)
+
+        should_run_force, _ = decide_ml_execution("sim", "2026-12-05T10:00:00Z", "2026-12-07T10:00:00Z")
+        self.assertTrue(should_run_force)
+
+        should_run_auto_fresh, _ = decide_ml_execution("auto", "2026-12-05T10:00:00Z", "2026-12-07T10:00:00Z")
+        self.assertFalse(should_run_auto_fresh)
+
+        should_run_auto_stale, _ = decide_ml_execution("auto", "2026-12-08T10:00:00Z", "2026-12-07T10:00:00Z")
+        self.assertTrue(should_run_auto_stale)
+
+        should_run_auto_empty, _ = decide_ml_execution("auto", "2026-12-08T10:00:00Z", None)
+        self.assertTrue(should_run_auto_empty)
+
+        with self.assertRaises(ValueError):
+            decide_ml_execution("invalido", None, None)
 
     def test_gold_scope_excludes_rejected_and_preserves_late_disclosure(self):
         silver_rows = [

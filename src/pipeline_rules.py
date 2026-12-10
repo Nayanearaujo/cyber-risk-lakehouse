@@ -146,3 +146,26 @@ def precision_recall_at_k(y_true, y_score, k):
         "recall_at_k": round(recall, 4),
         "lift_at_k": round(lift, 2),
     }
+
+
+def decide_ml_execution(mode, silver_max_ts, scoring_max_ts):
+    """Decide se o retreino de ML deve rodar com base no parâmetro rodar_ml e no frescor da Silver.
+
+    Modos aceitos:
+      - 'nao': nunca executa (padrão eficiente em custo no Job diário).
+      - 'sim': força execução completa.
+      - 'auto': executa apenas se a tabela de scoring ainda não existe ou se a Silver mudou desde a última pontuação.
+    Retorna tupla (deve_executar: bool, motivo: str).
+    """
+    normalized = (mode or "nao").strip().lower()
+    if normalized == "nao":
+        return False, "ML ignorado por parâmetro (rodar_ml=nao)."
+    if normalized == "sim":
+        return True, "Retreino forçado por parâmetro (rodar_ml=sim)."
+    if normalized == "auto":
+        if scoring_max_ts is None:
+            return True, "Modo auto: tabela de scoring ausente ou vazia; executando treino inicial."
+        if silver_max_ts is not None and silver_max_ts > scoring_max_ts:
+            return True, f"Modo auto: Silver atualizada ({silver_max_ts} > {scoring_max_ts}); retreinando."
+        return False, f"Modo auto: sem alterações na Silver desde {scoring_max_ts}; retreino ignorado."
+    raise ValueError(f"Valor inválido para rodar_ml: '{mode}'. Use 'nao', 'auto' ou 'sim'.")
